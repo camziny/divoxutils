@@ -1,5 +1,7 @@
 import { Id } from "../../../../convex/_generated/dataModel";
 
+export type TeamFormation = "captains" | "random";
+
 export interface DraftPlayer {
   _id: Id<"draftPlayers">;
   _creationTime: number;
@@ -10,6 +12,7 @@ export interface DraftPlayer {
   team?: 1 | 2;
   isCaptain: boolean;
   pickOrder?: number;
+  roll?: number;
   selectedClass?: string;
 }
 
@@ -37,6 +40,7 @@ export interface DraftData {
     | "complete"
     | "cancelled";
   teamSize: number;
+  teamFormation?: TeamFormation;
   coinFlipWinnerId?: string;
   coinFlipChoice?: string;
   team1Realm?: string;

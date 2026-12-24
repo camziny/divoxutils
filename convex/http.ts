@@ -106,6 +106,7 @@ http.route({
     return new Response(
       JSON.stringify({
         status: draft.status,
+        teamFormation: draft.teamFormation,
         gameStarted: draft.gameStarted,
         winnerTeam: draft.winnerTeam,
         pendingWinnerTeam: draft.pendingWinnerTeam,

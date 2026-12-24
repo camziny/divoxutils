@@ -79,6 +79,7 @@ export default function DiscordPage() {
                   "Creator sets mode/team size, assigns captains, and chooses bans per captain.",
                   "Creator can configure class rules before start: auto-bans and safe (unbannable) classes.",
                   "Creator can still be a captain if needed.",
+                  "No one wants to captain? Choose Random teams. Everyone rolls, high rolls play low rolls, and a random team picks realm first.",
                   "After start, a public draft link is posted and each captain gets a private captain link by DM.",
                 ],
               },

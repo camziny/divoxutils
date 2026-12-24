@@ -1,7 +1,11 @@
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
 
-const teamNumber = v.union(v.literal(1), v.literal(2));
+export const teamNumber = v.union(v.literal(1), v.literal(2));
+export const teamFormationValidator = v.union(
+  v.literal("captains"),
+  v.literal("random")
+);
 const draftClassSnapshot = v.object({
   playerId: v.id("draftPlayers"),
   discordUserId: v.string(),
@@ -26,6 +30,7 @@ export default defineSchema({
       v.literal("cancelled")
     ),
     teamSize: v.number(),
+    teamFormation: v.optional(teamFormationValidator),
     coinFlipWinnerId: v.optional(v.string()),
     coinFlipChoice: v.optional(v.string()),
     team1Realm: v.optional(v.string()),
@@ -115,6 +120,7 @@ export default defineSchema({
     team: v.optional(teamNumber),
     isCaptain: v.boolean(),
     pickOrder: v.optional(v.number()),
+    roll: v.optional(v.number()),
     selectedClass: v.optional(v.string()),
     token: v.string(),
   })

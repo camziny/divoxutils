@@ -579,8 +579,9 @@ export function aggregatePlayerDrilldown(
       }
     }
 
-    let team1CaptainName = "Unknown";
-    let team2CaptainName = "Unknown";
+    const isRandomTeams = draft.teamFormation === "random";
+    let team1CaptainName = isRandomTeams ? "Team 1" : "Unknown";
+    let team2CaptainName = isRandomTeams ? "Team 2" : "Unknown";
     for (const p of draft.players) {
       if (p.isCaptain && p.team === 1) {
         const cId = toLeaderboardPlayerId(p.discordUserId, clerkByDiscordUserId);

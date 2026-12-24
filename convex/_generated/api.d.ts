@@ -13,6 +13,7 @@ import type * as constants from "../constants.js";
 import type * as drafts from "../drafts.js";
 import type * as http from "../http.js";
 import type * as httpAuth from "../httpAuth.js";
+import type * as randomTeams from "../randomTeams.js";
 import type * as reviewNotifications from "../reviewNotifications.js";
 
 import type {
@@ -27,6 +28,7 @@ declare const fullApi: ApiFromModules<{
   drafts: typeof drafts;
   http: typeof http;
   httpAuth: typeof httpAuth;
+  randomTeams: typeof randomTeams;
   reviewNotifications: typeof reviewNotifications;
 }>;
 

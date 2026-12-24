@@ -1,3 +1,4 @@
+import type { TeamFormation } from "@/app/draft/_lib/types";
 import { ConvexHttpClient } from "convex/browser";
 import prisma from "../../prisma/prismaClient";
 
@@ -28,6 +29,7 @@ export type DraftLeaderboardFight = {
 export type DraftLeaderboardDraft = {
   shortId: string;
   type: "traditional" | "pvp";
+  teamFormation?: TeamFormation;
   discordGuildId: string;
   winnerTeam?: 1 | 2;
   team1FightWins?: number;
