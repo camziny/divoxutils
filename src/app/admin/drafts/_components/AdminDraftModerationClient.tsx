@@ -1387,7 +1387,11 @@ export default function AdminDraftModerationClient() {
                             {draft.playerCount}/{draft.minimumPlayers} players
                           </span>
                           <span>{draft.assignedCount} on teams</span>
-                          <span>{draft.captainCount}/2 captains</span>
+                          <span>
+                            {draft.teamFormation === "random"
+                              ? "Random teams"
+                              : `${draft.captainCount}/2 captains`}
+                          </span>
                           <span>{draft.selectedClassCount} classes picked</span>
                           <span>{draft.fightCount} fights</span>
                         </div>

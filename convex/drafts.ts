@@ -14,9 +14,11 @@ import {
   REALMS,
   toCanonicalDraftClassName,
 } from "./constants";
-import { Id } from "./_generated/dataModel";
+import { Doc, Id } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
 import { sanitizeAvatarUrl } from "./avatarHosts";
+import { rollTeams } from "./randomTeams";
+import { teamFormationValidator, teamNumber } from "./schema";
 
 function generateShortId(): string {
   const chars = "abcdefghijklmnopqrstuvwxyz0123456789";
@@ -196,6 +198,74 @@ function buildBanPlan(
       getTotalPickCount(teamSize)
     ),
   };
+}
+
+function getBanPlanPatch(banPlan: ReturnType<typeof buildBanPlan>) {
+  const hasInitialBans = banPlan.initialBanSequence.length > 0;
+  const initialBanSequence = hasInitialBans ? banPlan.initialBanSequence : undefined;
+  return {
+    banSequence: initialBanSequence,
+    initialBanSequence,
+    currentBanIndex: hasInitialBans ? 0 : undefined,
+    activeBanPhase: hasInitialBans ? ("initial" as const) : undefined,
+    deferredBanSequence:
+      banPlan.deferredBanSequence.length > 0 ? banPlan.deferredBanSequence : undefined,
+    deferredBanTriggerPickCount: banPlan.deferredBanTriggerPickCount,
+    deferredBanTriggered: false,
+  };
+}
+
+function getPostBanPatch(draft: Doc<"drafts">) {
+  if (draft.teamFormation === "random") {
+    return { status: "complete" as const };
+  }
+  return {
+    status: "drafting" as const,
+    pickSequence: generatePickSequence(
+      draft.teamSize,
+      draft.firstPickTeam!,
+      draft.pickOrderMode ?? "alternating"
+    ),
+    currentPickIndex: 0,
+  };
+}
+
+async function startRandomTeams(
+  ctx: MutationCtx,
+  draft: Doc<"drafts">,
+  players: Doc<"draftPlayers">[]
+): Promise<void> {
+  const rolledPlayers = rollTeams(players, draft.teamSize);
+  for (const { player, roll, team } of rolledPlayers) {
+    await ctx.db.patch(player._id, {
+      roll,
+      team,
+      isCaptain: false,
+      pickOrder: undefined,
+    });
+  }
+
+  const firstTeam: 1 | 2 = Math.random() < 0.5 ? 1 : 2;
+  const secondTeam: 1 | 2 = firstTeam === 1 ? 2 : 1;
+  const banPlan = buildBanPlan(
+    secondTeam,
+    getBansPerCaptain(draft),
+    "before_picks",
+    draft.teamSize
+  );
+  const isTraditional = draft.type === "traditional";
+
+  await ctx.db.patch(draft._id, {
+    status: isTraditional
+      ? "realm_pick"
+      : banPlan.initialBanSequence.length > 0
+        ? "banning"
+        : "complete",
+    team1CaptainId: rolledPlayers[0].player.discordUserId,
+    team2CaptainId: rolledPlayers[draft.teamSize].player.discordUserId,
+    firstRealmPickTeam: isTraditional ? firstTeam : undefined,
+    ...getBanPlanPatch(banPlan),
+  });
 }
 
 function canTriggerDeferredBanPhase(draft: {
@@ -381,6 +451,7 @@ export const getDraftStatus = query({
 
     return {
       status: draft.status,
+      teamFormation: draft.teamFormation ?? "captains",
       gameStarted: draft.gameStarted,
       winnerTeam: draft.winnerTeam,
       pendingWinnerTeam: draft.pendingWinnerTeam,
@@ -523,6 +594,9 @@ export const assignCaptain = mutation({
     const draft = await ctx.db.get(args.draftId);
     if (!draft) throw new Error("Draft not found");
     if (draft.status !== "setup") throw new Error("Draft is not in setup phase");
+    if (draft.teamFormation === "random") {
+      throw new Error("Captains are set by the roll in random teams");
+    }
 
     const callerPlayer = await ctx.db
       .query("draftPlayers")
@@ -587,6 +661,7 @@ export const updateSettings = mutation({
     draftId: v.id("drafts"),
     type: v.union(v.literal("traditional"), v.literal("pvp")),
     teamSize: v.number(),
+    teamFormation: v.optional(teamFormationValidator),
     pickOrderMode: v.optional(
       v.union(v.literal("snake"), v.literal("alternating"))
     ),
@@ -644,9 +719,23 @@ export const updateSettings = mutation({
       draft.safeClassNames
     ).filter((className) => isValidDraftClassForType(args.type, className));
 
+    const teamFormation = args.teamFormation ?? draft.teamFormation ?? "captains";
+    const isRandomTeams = teamFormation === "random";
+    if (isRandomTeams) {
+      for (const player of players) {
+        if (player.isCaptain) {
+          await ctx.db.patch(player._id, { isCaptain: false, team: undefined });
+        }
+      }
+    }
+
     await ctx.db.patch(args.draftId, {
       type: args.type,
       teamSize: args.teamSize,
+      teamFormation,
+      ...(isRandomTeams
+        ? { team1CaptainId: undefined, team2CaptainId: undefined }
+        : {}),
       pickOrderMode: args.pickOrderMode ?? draft.pickOrderMode ?? "alternating",
       bansPerCaptain:
         args.bansPerCaptain ??
@@ -722,11 +811,15 @@ export const startDraft = mutation({
       .collect();
 
     if (draft.status === "setup") {
-      if (!draft.team1CaptainId || !draft.team2CaptainId) {
-        throw new Error("Both captains must be assigned");
-      }
       if (players.length < draft.teamSize * 2) {
         throw new Error(`Need at least ${draft.teamSize * 2} players`);
+      }
+      if (draft.teamFormation === "random") {
+        await startRandomTeams(ctx, draft, players);
+        return;
+      }
+      if (!draft.team1CaptainId || !draft.team2CaptainId) {
+        throw new Error("Both captains must be assigned");
       }
 
       await ctx.db.patch(args.draftId, {
@@ -748,6 +841,9 @@ export const startDraft = mutation({
       return;
     }
 
+    if (draft.teamFormation === "random" && draft.status !== "cancelled") {
+      return;
+    }
     if (draft.status !== "coin_flip") {
       throw new Error("Draft is not ready for coin flip");
     }
@@ -848,26 +944,39 @@ export const setCoinFlipChoice = mutation({
       coinFlipChoice: args.choice,
       firstPickTeam,
       firstRealmPickTeam,
-      banSequence:
-        banPlan.initialBanSequence.length > 0 ? banPlan.initialBanSequence : undefined,
-      initialBanSequence:
-        banPlan.initialBanSequence.length > 0 ? banPlan.initialBanSequence : undefined,
-      currentBanIndex: banPlan.initialBanSequence.length > 0 ? 0 : undefined,
-      activeBanPhase: banPlan.initialBanSequence.length > 0 ? "initial" : undefined,
-      deferredBanSequence:
-        banPlan.deferredBanSequence.length > 0 ? banPlan.deferredBanSequence : undefined,
-      deferredBanTriggerPickCount: banPlan.deferredBanTriggerPickCount,
-      deferredBanTriggered: false,
+      ...getBanPlanPatch(banPlan),
       pickSequence,
       currentPickIndex: shouldSkipBans ? 0 : undefined,
     });
   },
 });
 
+function canTakeTurn({
+  draft,
+  callerId,
+  currentTeam,
+  forTeam,
+}: {
+  draft: Doc<"drafts">;
+  callerId: string;
+  currentTeam: 1 | 2;
+  forTeam: 1 | 2 | undefined;
+}): boolean {
+  if (forTeam !== undefined && forTeam !== currentTeam) return false;
+  const captainId = currentTeam === 1 ? draft.team1CaptainId : draft.team2CaptainId;
+  if (callerId === captainId) return true;
+  return (
+    draft.teamFormation === "random" &&
+    callerId === draft.createdBy &&
+    forTeam !== undefined
+  );
+}
+
 export const pickRealm = mutation({
   args: {
     draftId: v.id("drafts"),
     realm: v.string(),
+    forTeam: v.optional(teamNumber),
     token: v.string(),
   },
   handler: async (ctx, args) => {
@@ -895,18 +1004,21 @@ export const pickRealm = mutation({
       throw new Error("Both realms already picked");
     }
 
-    let currentRealmPickTeam: number;
+    let currentRealmPickTeam: 1 | 2;
     if (!team1HasRealm && !team2HasRealm) {
       currentRealmPickTeam = draft.firstRealmPickTeam!;
     } else {
       currentRealmPickTeam = draft.firstRealmPickTeam === 1 ? 2 : 1;
     }
 
-    const expectedCaptainId =
-      currentRealmPickTeam === 1
-        ? draft.team1CaptainId
-        : draft.team2CaptainId;
-    if (callerPlayer.discordUserId !== expectedCaptainId) {
+    if (
+      !canTakeTurn({
+        draft,
+        callerId: callerPlayer.discordUserId,
+        currentTeam: currentRealmPickTeam,
+        forTeam: args.forTeam,
+      })
+    ) {
       throw new Error("Not your turn to pick realm");
     }
 
@@ -929,16 +1041,9 @@ export const pickRealm = mutation({
     if (updatedTeam1Realm && updatedTeam2Realm) {
       const shouldSkipBans = (draft.banSequence?.length ?? 0) === 0;
       if (shouldSkipBans) {
-        const pickSequence = generatePickSequence(
-          draft.teamSize,
-          draft.firstPickTeam!,
-          draft.pickOrderMode ?? "alternating"
-        );
         await ctx.db.patch(args.draftId, {
           ...updates,
-          status: "drafting",
-          pickSequence,
-          currentPickIndex: 0,
+          ...getPostBanPatch(draft),
           currentBanIndex: undefined,
           activeBanPhase: undefined,
         });
@@ -1364,6 +1469,7 @@ export const banClass = mutation({
   args: {
     draftId: v.id("drafts"),
     className: v.string(),
+    forTeam: v.optional(teamNumber),
     token: v.string(),
   },
   handler: async (ctx, args) => {
@@ -1380,10 +1486,14 @@ export const banClass = mutation({
     }
 
     const currentBanTeam = draft.banSequence![draft.currentBanIndex!];
-    const expectedCaptainId =
-      currentBanTeam === 1 ? draft.team1CaptainId : draft.team2CaptainId;
-
-    if (callerPlayer.discordUserId !== expectedCaptainId) {
+    if (
+      !canTakeTurn({
+        draft,
+        callerId: callerPlayer.discordUserId,
+        currentTeam: currentBanTeam,
+        forTeam: args.forTeam,
+      })
+    ) {
       throw new Error("Not your turn to ban");
     }
 
@@ -1465,16 +1575,9 @@ export const banClass = mutation({
         });
         return;
       }
-      const pickSequence = generatePickSequence(
-        draft.teamSize,
-        draft.firstPickTeam!,
-        draft.pickOrderMode ?? "alternating"
-      );
       await ctx.db.patch(args.draftId, {
-        status: "drafting",
+        ...getPostBanPatch(draft),
         currentBanIndex: nextBanIndex,
-        pickSequence,
-        currentPickIndex: 0,
         activeBanPhase: undefined,
       });
     } else {
@@ -1918,6 +2021,47 @@ export const beginGame = mutation({
   },
 });
 
+async function undoRandomTeamsAction(
+  ctx: MutationCtx,
+  draft: Doc<"drafts">
+): Promise<void> {
+  const canUndo =
+    draft.status === "realm_pick" ||
+    draft.status === "banning" ||
+    (draft.status === "complete" && !draft.gameStarted);
+  if (!canUndo) throw new Error("Nothing to undo in current phase");
+
+  const bans = await ctx.db
+    .query("draftBans")
+    .withIndex("by_draft", (q) => q.eq("draftId", draft._id))
+    .collect();
+  const captainBans = bans.filter((ban) => ban.source === "captain");
+  const lastBan = captainBans[captainBans.length - 1];
+  if (lastBan) {
+    await ctx.db.delete(lastBan._id);
+    await ctx.db.patch(draft._id, {
+      status: "banning",
+      currentBanIndex: captainBans.length - 1,
+      activeBanPhase: "initial",
+    });
+    return;
+  }
+
+  if (!draft.team1Realm && !draft.team2Realm) {
+    throw new Error("Rolled teams are final and cannot be undone");
+  }
+
+  const secondRealmTeam = draft.firstRealmPickTeam === 1 ? 2 : 1;
+  const bothRealmsPicked = !!draft.team1Realm && !!draft.team2Realm;
+  const teamToClear = bothRealmsPicked ? secondRealmTeam : draft.firstRealmPickTeam;
+  await ctx.db.patch(draft._id, {
+    status: "realm_pick",
+    [teamToClear === 1 ? "team1Realm" : "team2Realm"]: undefined,
+    currentBanIndex: undefined,
+    activeBanPhase: undefined,
+  });
+}
+
 export const undoLastAction = mutation({
   args: {
     draftId: v.id("drafts"),
@@ -1937,6 +2081,11 @@ export const undoLastAction = mutation({
       callerPlayer.discordUserId !== draft.createdBy
     ) {
       throw new Error("Only the draft creator can undo");
+    }
+
+    if (draft.teamFormation === "random") {
+      await undoRandomTeamsAction(ctx, draft);
+      return;
     }
 
     if (draft.status === "complete" && !draft.gameStarted) {
@@ -2536,6 +2685,7 @@ export const getVerifiedDraftResults = query({
         type: draft.type,
         discordGuildId: draft.discordGuildId,
         discordGuildName: draft.discordGuildName,
+        teamFormation: draft.teamFormation,
         winnerTeam: draft.winnerTeam,
         resultStatus: draft.resultStatus,
         team1FightWins: draft.team1FightWins ?? 0,
@@ -2849,6 +2999,7 @@ export const getCancelableDrafts = query({
       createdByDisplayName?: string;
       createdByAvatarUrl?: string;
       teamSize: number;
+      teamFormation?: Doc<"drafts">["teamFormation"];
       playerCount: number;
       assignedCount: number;
       captainCount: number;
@@ -3093,6 +3244,7 @@ export const getCancelableDrafts = query({
         createdByDisplayName: draft.createdByDisplayName,
         createdByAvatarUrl: draft.createdByAvatarUrl,
         teamSize: draft.teamSize,
+        teamFormation: draft.teamFormation,
         playerCount,
         assignedCount,
         captainCount,

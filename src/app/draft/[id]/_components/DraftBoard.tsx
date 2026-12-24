@@ -1,10 +1,11 @@
 "use client";
 
 import { useMutation } from "convex/react";
+import type { FunctionArgs } from "convex/server";
 import { api } from "../../../../../convex/_generated/api";
 import { useState, useEffect, useCallback, useMemo } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { DraftData, CurrentPlayer } from "@/app/draft/_lib/types";
+import { DraftData, CurrentPlayer, TeamFormation } from "@/app/draft/_lib/types";
 import { Id } from "../../../../../convex/_generated/dataModel";
 import {
   REALMS,
@@ -39,8 +40,11 @@ import {
 } from "./ManagePlayersPanel";
 import { getPlayerPoolEmptyState } from "./playerPoolState";
 import {
+  canUndoRandomTeams,
   getFightSetupMaxViewFightIndex,
+  getEditableTeams,
   getMaxSelectableTeamSize,
+  getRandomTeamsSummary,
   isTeamSizeSelectable,
   toUserSettingsError,
 } from "./settingsUtils";
@@ -62,6 +66,10 @@ interface DraftBoardProps {
 
 type PickOrderMode = "snake" | "alternating";
 type BanTimingMode = "before_picks" | "after_2_picks" | "after_3_picks" | "after_4_picks";
+type DraftSettings = Omit<
+  FunctionArgs<typeof api.drafts.updateSettings>,
+  "draftId" | "token"
+>;
 type HighestRankByClassEntry = {
   rank: number;
   formattedRank: string;
@@ -115,18 +123,23 @@ export default function DraftBoard({
   const [cancelConfirmationText, setCancelConfirmationText] = useState("");
 
 
-  const team1Captain = draft.players.find(
-    (p) => p.discordUserId === draft.team1CaptainId
-  );
-  const team2Captain = draft.players.find(
-    (p) => p.discordUserId === draft.team2CaptainId
-  );
+  const isRandomTeams = draft.teamFormation === "random";
+  const team1Captain = isRandomTeams
+    ? undefined
+    : draft.players.find((p) => p.discordUserId === draft.team1CaptainId);
+  const team2Captain = isRandomTeams
+    ? undefined
+    : draft.players.find((p) => p.discordUserId === draft.team2CaptainId);
+  const byTeamOrder = (a: DraftData["players"][number], b: DraftData["players"][number]) =>
+    isRandomTeams
+      ? (b.roll ?? 0) - (a.roll ?? 0)
+      : (a.pickOrder ?? 0) - (b.pickOrder ?? 0);
   const team1Players = draft.players
     .filter((p) => p.team === 1 && !p.isCaptain)
-    .sort((a, b) => (a.pickOrder ?? 0) - (b.pickOrder ?? 0));
+    .sort(byTeamOrder);
   const team2Players = draft.players
     .filter((p) => p.team === 2 && !p.isCaptain)
-    .sort((a, b) => (a.pickOrder ?? 0) - (b.pickOrder ?? 0));
+    .sort(byTeamOrder);
   const availablePlayers = draft.players.filter(
     (p) => p.team === undefined && !p.isCaptain
   );
@@ -217,7 +230,8 @@ export default function DraftBoard({
     isMyPickTurn = currentPlayer?.discordUserId === captainId;
   }
 
-  let currentBanTeam: number | undefined;
+  const canStandIn = isRandomTeams && isCreatorView;
+  let currentBanTeam: 1 | 2 | undefined;
   let isMyBanTurn = false;
   if (isBanning && draft.banSequence && draft.currentBanIndex !== undefined) {
     currentBanTeam = draft.banSequence[draft.currentBanIndex];
@@ -226,7 +240,7 @@ export default function DraftBoard({
     isMyBanTurn = currentPlayer?.discordUserId === captainId;
   }
 
-  let currentRealmPickTeam: number | undefined;
+  let currentRealmPickTeam: 1 | 2 | undefined;
   let isMyRealmTurn = false;
   if (isRealmPick) {
     const t1Has = !!draft.team1Realm;
@@ -242,6 +256,19 @@ export default function DraftBoard({
         : draft.team2CaptainId;
     isMyRealmTurn = currentPlayer?.discordUserId === captainId;
   }
+
+  const turnKey = isRealmPick
+    ? `realm-${currentRealmPickTeam}`
+    : isBanning
+      ? `ban-${draft.currentBanIndex}`
+      : null;
+  const [standInTurnKey, setStandInTurnKey] = useState<string | null>(null);
+  const isStandingIn = canStandIn && turnKey !== null && standInTurnKey === turnKey;
+  const onStandIn = canStandIn ? () => setStandInTurnKey(turnKey) : undefined;
+
+  useEffect(() => {
+    setStandInTurnKey(null);
+  }, [turnKey]);
 
   const act = useCallback(
     async (fn: () => Promise<unknown>) => {
@@ -265,23 +292,18 @@ export default function DraftBoard({
   );
 
   const applySettings = useCallback(
-    async (
-      type: "traditional" | "pvp",
-      teamSize: number,
-      pickOrderMode: PickOrderMode,
-      bansPerCaptain: number,
-      banTimingMode: BanTimingMode
-    ) => {
+    async (overrides: Partial<DraftSettings>) => {
       if (busy) return;
       setBusy(true);
       try {
-        await (updateSettings as any)({
+        await updateSettings({
           draftId: draft._id,
-          type,
-          teamSize,
-          pickOrderMode,
-          bansPerCaptain,
-          banTimingMode,
+          type: draft.type,
+          teamSize: draft.teamSize,
+          pickOrderMode: draft.pickOrderMode ?? "alternating",
+          bansPerCaptain: draft.bansPerCaptain ?? 2,
+          banTimingMode: draft.banTimingMode ?? "before_picks",
+          ...overrides,
           token: token!,
         });
       } catch (e) {
@@ -293,13 +315,18 @@ export default function DraftBoard({
         setBusy(false);
       }
     },
-    [busy, draft._id, token, updateSettings]
+    [
+      busy,
+      draft._id,
+      draft.type,
+      draft.teamSize,
+      draft.pickOrderMode,
+      draft.bansPerCaptain,
+      draft.banTimingMode,
+      token,
+      updateSettings,
+    ]
   );
-
-  const canStart =
-    draft.team1CaptainId &&
-    draft.team2CaptainId &&
-    draft.players.length >= draft.teamSize * 2;
 
   useEffect(() => {
     if (!isSetup || !isCreator || !token || busy) return;
@@ -308,13 +335,7 @@ export default function DraftBoard({
     const adjustmentKey = `${draft._id}:${draft.teamSize}:${targetTeamSize}:${draft.players.length}`;
     if (autoAdjustedSettingsKey === adjustmentKey) return;
     setAutoAdjustedSettingsKey(adjustmentKey);
-    void applySettings(
-      draft.type,
-      targetTeamSize,
-      draft.pickOrderMode ?? "alternating",
-      draft.bansPerCaptain ?? 2,
-      draft.banTimingMode ?? "before_picks"
-    );
+    void applySettings({ teamSize: targetTeamSize });
   }, [
     applySettings,
     autoAdjustedSettingsKey,
@@ -322,10 +343,6 @@ export default function DraftBoard({
     draft._id,
     draft.players.length,
     draft.teamSize,
-    draft.type,
-    draft.pickOrderMode,
-    draft.bansPerCaptain,
-    draft.banTimingMode,
     isCreator,
     isSetup,
     token,
@@ -366,31 +383,33 @@ export default function DraftBoard({
   const isClassSnapshotReady = draftedPlayers.every(
     (player) => typeof player.selectedClass === "string" && player.selectedClass.length > 0
   );
-  const editableTeam =
-    currentPlayer?.discordUserId === draft.team1CaptainId
-      ? 1
-      : currentPlayer?.discordUserId === draft.team2CaptainId
-        ? 2
-        : null;
+  const editableTeams = getEditableTeams({
+    draft,
+    discordUserId: currentPlayer?.discordUserId,
+    isCreator: isCreatorView,
+  });
+  const showLobbyList = isSetup && isRandomTeams;
   const showPrimaryTeamGrid =
-    !isCancelled && !(isComplete && draft.gameStarted && !isSetComplete);
+    !isCancelled && !showLobbyList && !(isComplete && draft.gameStarted && !isSetComplete);
 
+  const hasUndoableCaptainsAction =
+    (isBanning && (draft.currentBanIndex ?? 0) > 0) ||
+    (isBanning &&
+      (draft.currentBanIndex ?? 0) === 0 &&
+      ((draft.activeBanPhase ?? "initial") === "deferred"
+        ? true
+        : initialCaptainBans.length > 0)) ||
+    (isDrafting && (draft.currentPickIndex ?? 0) > 0) ||
+    (isDrafting && (draft.currentPickIndex ?? 0) === 0 && initialCaptainBans.length > 0) ||
+    (isDrafting &&
+      draft.deferredBanTriggered &&
+      draft.currentPickIndex === draft.deferredBanTriggerPickCount &&
+      deferredCaptainBans.length > 0) ||
+    (isComplete && !draft.gameStarted);
   const canUndo =
     isCreator &&
     token &&
-    ((isBanning && (draft.currentBanIndex ?? 0) > 0) ||
-      (isBanning &&
-        (draft.currentBanIndex ?? 0) === 0 &&
-        ((draft.activeBanPhase ?? "initial") === "deferred"
-          ? true
-          : initialCaptainBans.length > 0)) ||
-      (isDrafting && (draft.currentPickIndex ?? 0) > 0) ||
-      (isDrafting && (draft.currentPickIndex ?? 0) === 0 && initialCaptainBans.length > 0) ||
-      (isDrafting &&
-        draft.deferredBanTriggered &&
-        draft.currentPickIndex === draft.deferredBanTriggerPickCount &&
-        deferredCaptainBans.length > 0) ||
-      (isComplete && !draft.gameStarted));
+    (isRandomTeams ? canUndoRandomTeams(draft) : hasUndoableCaptainsAction);
   const cancelPhrase = "cancel this draft";
   const canCancelDraft =
     isCreatorView && !isCancelled && typeof actionToken === "string" && actionToken.length > 0;
@@ -488,8 +507,17 @@ export default function DraftBoard({
         <SettingsBar
           draft={draft}
           busy={busy}
-          hasCaptain1={!!draft.team1CaptainId}
-          hasCaptain2={!!draft.team2CaptainId}
+          tools={
+            <>
+              <ManagePlayersTrigger {...managePlayers} />
+              <ClassRulesTrigger
+                open={classRulesOpen}
+                setOpen={setClassRulesOpen}
+                busy={busy}
+                ruleCount={creatorAutoBans.length + safeClassNames.length}
+              />
+            </>
+          }
           onUpdateType={(type) => {
             setSettingsFeedback(null);
             if (type === "pvp") {
@@ -511,66 +539,37 @@ export default function DraftBoard({
                   text: `Switched to PvP and adjusted team size to ${adjustedTeamSize}v${adjustedTeamSize} for ${draft.players.length} players.`,
                 });
               }
-              return applySettings(
-                type,
-                adjustedTeamSize,
-                draft.pickOrderMode ?? "alternating",
-                draft.bansPerCaptain ?? 2,
-                draft.banTimingMode ?? "before_picks"
-              );
+              return applySettings({ type, teamSize: adjustedTeamSize });
             }
-            return applySettings(
-              type,
-              draft.teamSize,
-              draft.pickOrderMode ?? "alternating",
-              draft.bansPerCaptain ?? 2,
-              draft.banTimingMode ?? "before_picks"
-            );
+            return applySettings({ type });
           }}
           onUpdateSize={(teamSize) => {
             setSettingsFeedback(null);
-            return applySettings(
-              draft.type,
-              teamSize,
-              draft.pickOrderMode ?? "alternating",
-              draft.bansPerCaptain ?? 2,
-              draft.banTimingMode ?? "before_picks"
-            );
+            return applySettings({ teamSize });
+          }}
+          onUpdateTeamFormation={(teamFormation) => {
+            setSettingsFeedback(null);
+            return applySettings({ teamFormation });
           }}
           onUpdatePickOrderMode={(pickOrderMode) => {
             setSettingsFeedback(null);
-            return applySettings(
-              draft.type,
-              draft.teamSize,
-              pickOrderMode,
-              draft.bansPerCaptain ?? 2,
-              draft.banTimingMode ?? "before_picks"
-            );
+            return applySettings({ pickOrderMode });
           }}
           onUpdateBansPerCaptain={(bansPerCaptain) => {
             setSettingsFeedback(null);
             return applySettings(
-              draft.type,
-              draft.teamSize,
-              draft.pickOrderMode ?? "alternating",
-              bansPerCaptain,
-              bansPerCaptain <= 1 ? "before_picks" : (draft.banTimingMode ?? "before_picks")
+              bansPerCaptain <= 1
+                ? { bansPerCaptain, banTimingMode: "before_picks" }
+                : { bansPerCaptain }
             );
           }}
           onUpdateBanTimingMode={(banTimingMode) => {
             setSettingsFeedback(null);
-            return applySettings(
-              draft.type,
-              draft.teamSize,
-              draft.pickOrderMode ?? "alternating",
-              draft.bansPerCaptain ?? 2,
-              banTimingMode
-            );
+            return applySettings({ banTimingMode });
           }}
           onStart={() =>
             act(() => startDraft({ draftId: draft._id, token: token! }))
           }
-          canStart={!!canStart}
         />
       )}
 
@@ -596,18 +595,8 @@ export default function DraftBoard({
         </div>
       )}
 
-      {isSetup && isCreator && (
+      {isSetup && isCreator && (managePlayers.open || classRulesOpen) && (
         <div className="space-y-2">
-          <div className="flex flex-wrap items-center gap-2">
-            <ManagePlayersTrigger {...managePlayers} />
-            <ClassRulesTrigger
-              open={classRulesOpen}
-              setOpen={setClassRulesOpen}
-              busy={busy}
-              ruleCount={creatorAutoBans.length + safeClassNames.length}
-            />
-          </div>
-
           {managePlayers.open && <ManagePlayersBody {...managePlayers} />}
 
           {classRulesOpen && (
@@ -645,7 +634,7 @@ export default function DraftBoard({
       {isSetup && !isCreator && (
         <div className="flex items-center justify-center py-2">
           <span className="text-xs text-gray-600">
-            Waiting for creator to configure and start...
+            Waiting for the creator to start
           </span>
         </div>
       )}
@@ -653,8 +642,8 @@ export default function DraftBoard({
       {isSetup && draft.players.length < draft.teamSize * 2 && (
         <div className="flex items-center justify-center rounded-lg border border-gray-700/80 bg-gray-800/60 px-4 py-3">
           <span className="text-xs text-gray-300">
-            Need at least {draft.teamSize * 2} players for a {draft.teamSize}v{draft.teamSize} draft
-            . Current players: {draft.players.length}. Reduce team size or add players to continue.
+            Need {draft.teamSize * 2} players for {draft.teamSize}v{draft.teamSize}. You have{" "}
+            {draft.players.length}.
           </span>
         </div>
       )}
@@ -683,6 +672,8 @@ export default function DraftBoard({
         <RealmPickSection
           draft={draft}
           isMyTurn={isMyRealmTurn}
+          isStandingIn={isStandingIn}
+          onStandIn={onStandIn}
           currentTeam={currentRealmPickTeam}
           busy={busy}
           onPick={(realm) =>
@@ -690,6 +681,7 @@ export default function DraftBoard({
               pickRealm({
                 draftId: draft._id,
                 realm,
+                forTeam: isRandomTeams ? currentRealmPickTeam : undefined,
                 token: token!,
               })
             )
@@ -707,6 +699,8 @@ export default function DraftBoard({
           safeClassNames={safeClassNames}
           isBanning={isBanning}
           isMyBanTurn={isMyBanTurn}
+          isStandingIn={isStandingIn}
+          onStandIn={onStandIn}
           currentBanTeam={currentBanTeam}
           busy={busy}
           onBan={(className) =>
@@ -714,12 +708,15 @@ export default function DraftBoard({
               banClass({
                 draftId: draft._id,
                 className,
+                forTeam: isRandomTeams ? currentBanTeam : undefined,
                 token: token!,
               })
             )
           }
         />
       )}
+
+      {showLobbyList && <LobbyList players={draft.players} />}
 
       {showPrimaryTeamGrid && (
       <div className="grid grid-cols-2 lg:grid-cols-[1fr_minmax(200px,280px)_1fr] gap-3">
@@ -730,6 +727,8 @@ export default function DraftBoard({
             players={team1Players}
             realm={draft.team1Realm}
             teamSize={draft.teamSize}
+            isRandomTeams={isRandomTeams}
+            captainDiscordUserId={draft.team1CaptainId}
             isActive={
               (isDrafting && currentPickTeam === 1) ||
               (isBanning && currentBanTeam === 1) ||
@@ -760,6 +759,7 @@ export default function DraftBoard({
               isCreator={isCreator}
               isMyPickTurn={isMyPickTurn}
               currentPickCaptainName={currentPickCaptain?.displayName}
+              isRandomTeams={isRandomTeams}
               needsCaptain1={isSetup && !draft.team1CaptainId}
               needsCaptain2={
                 isSetup && !!draft.team1CaptainId && !draft.team2CaptainId
@@ -795,6 +795,8 @@ export default function DraftBoard({
             players={team2Players}
             realm={draft.team2Realm}
             teamSize={draft.teamSize}
+            isRandomTeams={isRandomTeams}
+            captainDiscordUserId={draft.team2CaptainId}
             isActive={
               (isDrafting && currentPickTeam === 2) ||
               (isBanning && currentBanTeam === 2) ||
@@ -818,12 +820,14 @@ export default function DraftBoard({
             fightNumber={(draft.fights?.length ?? 0) + 1}
             team1={{
               label: team1Captain?.displayName ?? "Team 1",
+              captainId: draft.team1CaptainId,
               players: [team1Captain, ...team1Players].filter(
                 Boolean
               ) as DraftData["players"],
             }}
             team2={{
               label: team2Captain?.displayName ?? "Team 2",
+              captainId: draft.team2CaptainId,
               players: [team2Captain, ...team2Players].filter(
                 Boolean
               ) as DraftData["players"],
@@ -834,8 +838,7 @@ export default function DraftBoard({
             classOptions={allClasses}
             bannedClassNames={bannedClassNames}
             isPvp={draft.type === "pvp"}
-            canEditClasses={editableTeam !== null}
-            editableTeam={editableTeam}
+            editableTeams={editableTeams}
             canRecordWinner={isCreatorView}
             busy={busy}
             onSetPlayerClass={(playerId, className) =>
@@ -903,7 +906,7 @@ export default function DraftBoard({
               )
             }
           >
-            Draft Complete
+            Start Set
           </Button>
         </div>
       )}
@@ -1092,7 +1095,8 @@ function StatusBar({
           <h1 className="text-xl font-bold text-white">Draft</h1>
           <p className="text-xs text-gray-500">{subtitle}</p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          {cancelButton}
           {undoButton}
           {!isSetup && (
             <>
@@ -1102,11 +1106,61 @@ function StatusBar({
               <Badge variant="outline" className="text-[10px]">
                 {draft.teamSize}v{draft.teamSize}
               </Badge>
+              {draft.teamFormation === "random" && (
+                <Badge variant="outline" className="text-[10px]">
+                  Random teams
+                </Badge>
+              )}
             </>
           )}
         </div>
       </div>
-      {cancelButton ? <div className="flex justify-end">{cancelButton}</div> : null}
+    </div>
+  );
+}
+
+function SettingField<Value extends string>({
+  label,
+  value,
+  options,
+  disabled,
+  onChange,
+}: {
+  label: string;
+  value: Value;
+  options: { value: Value; label: string; disabled?: boolean }[];
+  disabled: boolean;
+  onChange: (value: Value) => void;
+}) {
+  return (
+    <div className="min-w-0 space-y-1.5 sm:w-[150px]">
+      <span className="block text-xs text-gray-400">{label}</span>
+      <Select
+        value={value}
+        onValueChange={(next) => {
+          const option = options.find((candidate) => candidate.value === next);
+          if (option) onChange(option.value);
+        }}
+        disabled={disabled}
+      >
+        <SelectTrigger
+          aria-label={label}
+          className="h-9 w-full border-gray-600 bg-gray-900/40 text-sm text-gray-100"
+        >
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {options.map((option) => (
+            <SelectItem
+              key={option.value}
+              value={option.value}
+              disabled={option.disabled}
+            >
+              {option.label}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
     </div>
   );
 }
@@ -1114,213 +1168,214 @@ function StatusBar({
 function SettingsBar({
   draft,
   busy,
-  hasCaptain1,
-  hasCaptain2,
+  tools,
   onUpdateType,
   onUpdateSize,
+  onUpdateTeamFormation,
   onUpdatePickOrderMode,
   onUpdateBansPerCaptain,
   onUpdateBanTimingMode,
   onStart,
-  canStart,
 }: {
   draft: DraftData;
   busy: boolean;
-  hasCaptain1: boolean;
-  hasCaptain2: boolean;
+  tools: React.ReactNode;
   onUpdateType: (type: "traditional" | "pvp") => void;
   onUpdateSize: (size: number) => void;
+  onUpdateTeamFormation: (formation: TeamFormation) => void;
   onUpdatePickOrderMode: (mode: PickOrderMode) => void;
   onUpdateBansPerCaptain: (value: number) => void;
   onUpdateBanTimingMode: (mode: BanTimingMode) => void;
   onStart: () => void;
-  canStart: boolean;
 }) {
-  const needsCaptains = !hasCaptain1 || !hasCaptain2;
+  const isRandomTeams = draft.teamFormation === "random";
+  const needsCaptains =
+    !isRandomTeams && (!draft.team1CaptainId || !draft.team2CaptainId);
   const bansPerCaptain = draft.bansPerCaptain ?? 2;
-  const banTimingMode = draft.banTimingMode ?? "before_picks";
-  const timingPickCount =
-    banTimingMode === "after_2_picks"
-      ? 2
-      : banTimingMode === "after_3_picks"
-        ? 3
-        : banTimingMode === "after_4_picks"
-          ? 4
-          : undefined;
-  const formatBanCount = (count: number) =>
-    `${count} ${count === 1 ? "ban" : "bans"}`;
-  const getBanScheduleLabel = (pickCount?: number) => {
-    if (!pickCount) return `All ${formatBanCount(bansPerCaptain)} before picks`;
-    if (bansPerCaptain <= 1) return `1 ban before picks`;
-    return `1 before picks, ${bansPerCaptain - 1} after ${pickCount} picks`;
-  };
-  const banTimingLabel = getBanScheduleLabel(timingPickCount);
-  const prePickBansPerCaptain =
-    banTimingMode === "before_picks" ? bansPerCaptain : Math.min(1, bansPerCaptain);
-  const postPickBansPerCaptain =
-    banTimingMode === "before_picks" ? 0 : Math.max(0, bansPerCaptain - 1);
-  const banTimingSummary =
-    bansPerCaptain === 0
-      ? "No captain bans in this draft."
-      : banTimingMode === "before_picks"
-        ? `Each captain bans ${bansPerCaptain} before player picks start.`
-        : postPickBansPerCaptain === 0
-          ? `Each captain bans ${prePickBansPerCaptain} before picks. There is no second ban round with this ban count.`
-          : `Each captain bans ${prePickBansPerCaptain} before picks, then ${postPickBansPerCaptain} more after ${timingPickCount} total player picks.`;
-  const laterBanDisabled = bansPerCaptain <= 1;
-  const laterBanHelpText = laterBanDisabled
-    ? "Choose 2+ bans per captain to add a later ban round."
-    : `${formatBanCount(1)} before picks, ${formatBanCount(bansPerCaptain - 1)} later.`;
-  let buttonLabel = "Start Draft";
-  if (!hasCaptain1) {
-    buttonLabel = "Assign Captains";
-  } else if (!hasCaptain2) {
-    buttonLabel = "Assign Captain 2";
-  }
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-gray-700 bg-gray-800/60 px-4 py-3">
-      <div className="grid w-full grid-cols-1 gap-2 md:grid-cols-2 xl:flex xl:w-auto xl:items-center xl:gap-3">
-        <Select
-          value={draft.type}
-          onValueChange={(v) => onUpdateType(v as "traditional" | "pvp")}
-          disabled={busy}
+    <div className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-gray-700 bg-gray-800/50 p-4">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <div
+          role="group"
+          aria-label="How teams are made"
+          className="inline-flex rounded-md border border-gray-600 bg-gray-900/40 p-0.5"
         >
-          <SelectTrigger className="h-8 w-full text-xs border-gray-700 bg-gray-800/60 sm:w-[130px]">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="traditional">Traditional</SelectItem>
-            <SelectItem value="pvp">PvP</SelectItem>
-          </SelectContent>
-        </Select>
-        <Select
-          value={String(draft.teamSize)}
-          onValueChange={(v) => onUpdateSize(Number(v))}
-          disabled={busy}
-        >
-          <SelectTrigger className="h-8 w-full text-xs border-gray-700 bg-gray-800/60 sm:w-[90px]">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {[2, 3, 4, 5, 6, 7, 8].map((s) => (
-              <SelectItem
-                key={s}
-                value={String(s)}
-                disabled={!isTeamSizeSelectable(s, draft.players.length)}
+          {(
+            [
+              { value: "captains", label: "Captains pick" },
+              { value: "random", label: "Random teams" },
+            ] as const
+          ).map(({ value, label }) => {
+            const selected = (draft.teamFormation ?? "captains") === value;
+            return (
+              <button
+                key={value}
+                type="button"
+                aria-pressed={selected}
+                disabled={busy}
+                onClick={() => {
+                  if (!selected) onUpdateTeamFormation(value);
+                }}
+                className={cn(
+                  "rounded px-3.5 py-1.5 text-sm transition-colors",
+                  selected
+                    ? "bg-gray-600 text-white"
+                    : "text-gray-300 hover:text-white"
+                )}
               >
-                {s}v{s}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        <div className="flex flex-col gap-1">
-          <Select
-            value={draft.pickOrderMode ?? "alternating"}
-            onValueChange={(v) => onUpdatePickOrderMode(v as PickOrderMode)}
-            disabled={busy}
-          >
-            <SelectTrigger className="h-8 w-full text-xs border-gray-700 bg-gray-800/60 sm:w-[170px]">
-              <span className="truncate">
-                {(draft.pickOrderMode ?? "alternating") === "alternating"
-                  ? "Alternating"
-                  : "Snake"}
-              </span>
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="snake">
-                <div className="flex flex-col">
-                  <span>Snake</span>
-                  <span className="text-[10px] text-gray-500">
-                    After the first pick, the other captain picks twice in a row.
-                  </span>
-                </div>
-              </SelectItem>
-              <SelectItem value="alternating">
-                <div className="flex flex-col">
-                  <span>Alternating</span>
-                  <span className="text-[10px] text-gray-500">
-                    Captains alternate one pick at a time.
-                  </span>
-                </div>
-              </SelectItem>
-            </SelectContent>
-          </Select>
+                {label}
+              </button>
+            );
+          })}
         </div>
-        <Select
-          value={String(bansPerCaptain)}
-          onValueChange={(v) => onUpdateBansPerCaptain(Number(v))}
-          disabled={busy}
-        >
-          <SelectTrigger className="h-8 w-full min-w-0 text-xs border-gray-700 bg-gray-800/60 whitespace-nowrap sm:min-w-[180px] xl:w-[180px]">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {[0, 1, 2, 3, 4, 5].map((count) => (
-              <SelectItem key={count} value={String(count)}>
-                {count} {count === 1 ? "ban" : "bans"} per captain
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        <Select
-          value={banTimingMode}
-          onValueChange={(v) => onUpdateBanTimingMode(v as BanTimingMode)}
-          disabled={busy}
-        >
-          <SelectTrigger className="h-8 w-full min-w-0 text-xs border-gray-700 bg-gray-800/60 whitespace-nowrap sm:min-w-[250px] xl:w-[250px]">
-            <span className="truncate">{banTimingLabel}</span>
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="before_picks">
-              <div className="flex flex-col">
-                <span>{getBanScheduleLabel()}</span>
-                <span className="text-[10px] text-gray-500">
-                  Finish the full ban round before any player picks.
-                </span>
-              </div>
-            </SelectItem>
-            <SelectItem value="after_2_picks" disabled={laterBanDisabled}>
-              <div className="flex flex-col">
-                <span>{getBanScheduleLabel(2)}</span>
-                <span className="text-[10px] text-gray-500">
-                  {laterBanDisabled ? laterBanHelpText : `${laterBanHelpText} Pause after 2 picks.`}
-                </span>
-              </div>
-            </SelectItem>
-            <SelectItem value="after_3_picks" disabled={laterBanDisabled}>
-              <div className="flex flex-col">
-                <span>{getBanScheduleLabel(3)}</span>
-                <span className="text-[10px] text-gray-500">
-                  {laterBanDisabled ? laterBanHelpText : `${laterBanHelpText} Pause after 3 picks.`}
-                </span>
-              </div>
-            </SelectItem>
-            <SelectItem value="after_4_picks" disabled={laterBanDisabled}>
-              <div className="flex flex-col">
-                <span>{getBanScheduleLabel(4)}</span>
-                <span className="text-[10px] text-gray-500">
-                  {laterBanDisabled ? laterBanHelpText : `${laterBanHelpText} Pause after 4 picks.`}
-                </span>
-              </div>
-            </SelectItem>
-          </SelectContent>
-        </Select>
-      </div>
-      <p className="w-full text-left text-[11px] text-gray-400">{banTimingSummary}</p>
-      <Button
-        variant={needsCaptains ? "secondary" : "outline"}
-        size="sm"
-        disabled={needsCaptains ? true : !canStart || busy}
-        onClick={needsCaptains ? undefined : onStart}
-        className={cn(
-          "h-8 text-xs",
-          needsCaptains &&
-            "opacity-100 cursor-not-allowed border border-indigo-500/40 bg-indigo-500/15 text-indigo-200 hover:bg-indigo-500/15"
+        {(isRandomTeams || needsCaptains) && (
+          <p className="text-xs text-gray-400">
+            {isRandomTeams
+              ? getRandomTeamsSummary(draft)
+              : "Choose two captains to start."}
+          </p>
         )}
-      >
-        {buttonLabel}
-      </Button>
+      </div>
+      <div className="order-last flex w-full flex-wrap items-center gap-2 sm:order-none sm:w-auto">
+        {tools}
+        {!needsCaptains && (
+          <Button
+            variant="primary"
+            disabled={busy || draft.players.length < draft.teamSize * 2}
+            onClick={onStart}
+            className="w-full px-6 sm:w-auto"
+          >
+            {isRandomTeams ? "Roll Teams" : "Start Draft"}
+          </Button>
+        )}
+      </div>
+
+      <div className="grid w-full grid-cols-2 gap-3 sm:flex sm:flex-wrap">
+        <SettingField
+          label="Game type"
+          value={draft.type}
+          disabled={busy}
+          onChange={onUpdateType}
+          options={[
+            { value: "traditional", label: "Traditional" },
+            { value: "pvp", label: "PvP" },
+          ]}
+        />
+        <SettingField
+          label="Team size"
+          value={String(draft.teamSize)}
+          disabled={busy}
+          onChange={(value) => onUpdateSize(Number(value))}
+          options={[2, 3, 4, 5, 6, 7, 8].map((size) => ({
+            value: String(size),
+            label: `${size}v${size}`,
+            disabled: !isTeamSizeSelectable(size, draft.players.length),
+          }))}
+        />
+        <SettingField
+          label="Bans per captain"
+          value={String(bansPerCaptain)}
+          disabled={busy}
+          onChange={(value) => onUpdateBansPerCaptain(Number(value))}
+          options={[0, 1, 2, 3, 4, 5].map((count) => ({
+            value: String(count),
+            label: count === 0 ? "None" : String(count),
+          }))}
+        />
+        {!isRandomTeams && (
+          <SettingField
+            label="Pick order"
+            value={draft.pickOrderMode ?? "alternating"}
+            disabled={busy}
+            onChange={onUpdatePickOrderMode}
+            options={[
+              { value: "alternating", label: "Alternating" },
+              { value: "snake", label: "Snake" },
+            ]}
+          />
+        )}
+        {!isRandomTeams && bansPerCaptain > 1 && (
+          <SettingField
+            label="Ban timing"
+            value={draft.banTimingMode ?? "before_picks"}
+            disabled={busy}
+            onChange={onUpdateBanTimingMode}
+            options={[
+              { value: "before_picks", label: "All before picks" },
+              { value: "after_2_picks", label: "Rest after 2 picks" },
+              { value: "after_3_picks", label: "Rest after 3 picks" },
+              { value: "after_4_picks", label: "Rest after 4 picks" },
+            ]}
+          />
+        )}
+      </div>
+    </div>
+  );
+}
+
+function LobbyList({ players }: { players: DraftData["players"] }) {
+  return (
+    <div className="flex flex-wrap gap-2">
+      {[...players]
+        .sort((a, b) => a.displayName.localeCompare(b.displayName))
+        .map((player) => (
+          <div
+            key={player._id}
+            className="flex min-w-0 items-center gap-1.5 rounded-full border border-gray-700 bg-gray-800/60 py-1.5 pl-1.5 pr-3.5 text-sm text-gray-200"
+          >
+            <Avatar src={player.avatarUrl} name={player.displayName} size={18} />
+            <span className="truncate">{player.displayName}</span>
+          </div>
+        ))}
+    </div>
+  );
+}
+
+function RandomTurnPrompt({
+  team,
+  action,
+  captainName,
+  isMyTurn,
+  isStandingIn,
+  onStandIn,
+  isFirstTurn,
+}: {
+  team: 1 | 2;
+  action: "pick" | "ban";
+  captainName?: string;
+  isMyTurn: boolean;
+  isStandingIn: boolean;
+  onStandIn?: () => void;
+  isFirstTurn: boolean;
+}) {
+  const doing = action === "pick" ? "picking a realm" : "banning a class";
+  const instruction = action === "pick" ? "Pick your realm." : "Ban a class.";
+
+  return (
+    <div className="text-center">
+      <p className="text-sm font-medium text-white">
+        {isMyTurn
+          ? `You're Team ${team}'s captain. ${instruction}`
+          : isStandingIn
+            ? `You're ${doing} for ${captainName} (Team ${team})`
+            : `${captainName} is ${doing} for Team ${team}`}
+      </p>
+      {isFirstTurn && (
+        <p className="mt-0.5 text-[11px] text-gray-400">
+          Team {team} was randomly chosen to go first.
+        </p>
+      )}
+      {!isMyTurn && !isStandingIn && onStandIn && (
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={onStandIn}
+          className="mt-2 border-gray-600 text-gray-200"
+        >
+          {action === "pick" ? "Pick for them" : "Ban for them"}
+        </Button>
+      )}
     </div>
   );
 }
@@ -1558,16 +1613,22 @@ function CoinFlipSection({
 function RealmPickSection({
   draft,
   isMyTurn,
+  isStandingIn,
+  onStandIn,
   currentTeam,
   busy,
   onPick,
 }: {
   draft: DraftData;
   isMyTurn: boolean;
-  currentTeam?: number;
+  isStandingIn: boolean;
+  onStandIn?: () => void;
+  currentTeam?: 1 | 2;
   busy: boolean;
   onPick: (realm: string) => void;
 }) {
+  const isRandomTeams = draft.teamFormation === "random";
+  const canPick = isMyTurn || isStandingIn;
   const takenRealm = draft.team1Realm || draft.team2Realm;
   const currentCaptainId =
     currentTeam === 1 ? draft.team1CaptainId : draft.team2CaptainId;
@@ -1576,26 +1637,39 @@ function RealmPickSection({
   );
 
   return (
-    <div className="rounded-lg border border-gray-700 bg-gray-800/60 px-4 py-4">
+    <div className="rounded-lg border border-gray-700 bg-gray-800/60 px-4 py-4 space-y-3">
+      {isRandomTeams && currentTeam && (
+        <RandomTurnPrompt
+          team={currentTeam}
+          action="pick"
+          captainName={currentCaptain?.displayName}
+          isMyTurn={isMyTurn}
+          isStandingIn={isStandingIn}
+          onStandIn={onStandIn}
+          isFirstTurn={!takenRealm}
+        />
+      )}
       <div className="flex items-center justify-center gap-4 flex-wrap">
-        <span className="text-xs text-gray-500">
-          {isMyTurn
-            ? "Choose your realm"
-            : `${currentCaptain?.displayName}'s realm pick`}
-        </span>
+        {!isRandomTeams && (
+          <span className="text-xs text-gray-500">
+            {isMyTurn
+              ? "Choose your realm"
+              : `${currentCaptain?.displayName}'s realm pick`}
+          </span>
+        )}
         <div className="flex gap-2">
           {REALMS.map((realm) => {
             const taken = takenRealm === realm;
             return (
               <button
                 key={realm}
-                disabled={!isMyTurn || busy || taken}
+                disabled={!canPick || busy || taken}
                 onClick={() => onPick(realm)}
                 className={cn(
                   "rounded-md border px-4 py-1.5 text-xs font-medium transition-all",
                   taken && "border-gray-700 text-gray-600 line-through opacity-40 cursor-not-allowed",
-                  !taken && isMyTurn && "border-gray-700 text-gray-300 hover:bg-gray-700 hover:text-white cursor-pointer",
-                  !taken && !isMyTurn && "border-gray-700 text-gray-600"
+                  !taken && canPick && "border-gray-700 text-gray-300 hover:bg-gray-700 hover:text-white cursor-pointer",
+                  !taken && !canPick && "border-gray-700 text-gray-600"
                 )}
               >
                 {realm}
@@ -1636,15 +1710,15 @@ function ClassRulesTrigger({
   return (
     <Button
       variant="outline"
-      size="sm"
       disabled={busy}
+      aria-expanded={open}
       onClick={() => setOpen((c) => !c)}
       className={cn(
-        "gap-1.5",
-        open && "border-gray-500 bg-gray-800"
+        "gap-1.5 border-gray-600 px-3 text-gray-200",
+        open && "bg-gray-700 text-white"
       )}
     >
-      {open ? "Hide class rules" : "Class rules"}
+      Class rules
       {!open && ruleCount > 0 && (
         <span className="rounded-full bg-gray-600/40 px-1.5 py-0.5 text-[9px] text-gray-300">
           {ruleCount}
@@ -1855,6 +1929,8 @@ function BanSection({
   team2Bans,
   isBanning,
   isMyBanTurn,
+  isStandingIn = false,
+  onStandIn,
   currentBanTeam,
   busy,
   onBan,
@@ -1870,7 +1946,9 @@ function BanSection({
   team2Bans: { _id: string; className: string }[];
   isBanning: boolean;
   isMyBanTurn: boolean;
-  currentBanTeam?: number;
+  isStandingIn?: boolean;
+  onStandIn?: () => void;
+  currentBanTeam?: 1 | 2;
   busy: boolean;
   onBan: (className: string) => void;
   title?: string;
@@ -1879,6 +1957,7 @@ function BanSection({
   autoBans?: { _id: string; className: string }[];
   safeClassNames?: string[];
 }) {
+  const canBan = isMyBanTurn || isStandingIn;
   const safeClassSet = new Set(safeClassNames);
   let classesForBan: string[];
   if (draft.type === "traditional" && isBanning && currentBanTeam) {
@@ -1904,6 +1983,7 @@ function BanSection({
     classesForBan = Array.from(allBannedRealms).sort();
   }
 
+  const isRandomTeams = draft.teamFormation === "random";
   const banCurrentCaptainId =
     currentBanTeam === 1 ? draft.team1CaptainId : draft.team2CaptainId;
   const banCurrentCaptain = draft.players.find(
@@ -1929,7 +2009,7 @@ function BanSection({
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-3">
           <span className="text-xs font-medium text-gray-400">{title}</span>
-          {isBanning && (
+          {isBanning && !isRandomTeams && (
             <span className="text-[10px] text-gray-600">
               {isMyBanTurn
                 ? "Your ban"
@@ -1941,6 +2021,18 @@ function BanSection({
           ) : null}
         </div>
       </div>
+
+      {isBanning && isRandomTeams && currentBanTeam && (
+        <RandomTurnPrompt
+          team={currentBanTeam}
+          action="ban"
+          captainName={banCurrentCaptain?.displayName}
+          isMyTurn={isMyBanTurn}
+          isStandingIn={isStandingIn}
+          onStandIn={onStandIn}
+          isFirstTurn={draft.type === "pvp" && draft.currentBanIndex === 0}
+        />
+      )}
 
       {hasAnySummary && (
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 rounded-md bg-gray-900/40 px-3 py-2">
@@ -2078,7 +2170,7 @@ function BanSection({
                           return (
                             <button
                               key={banKey}
-                              disabled={!isMyBanTurn || busy || isBanned || isSafe}
+                              disabled={!canBan || busy || isBanned || isSafe}
                               onClick={() => onBan(banKey)}
                               className={cn(
                                 "rounded px-1.5 py-0.5 text-[10px] font-medium transition-all",
@@ -2086,11 +2178,11 @@ function BanSection({
                                 isSafe && "text-gray-600 cursor-not-allowed",
                                 !isBanned &&
                                   !isSafe &&
-                                  isMyBanTurn &&
+                                  canBan &&
                                   "text-gray-300 hover:bg-gray-700 hover:text-white cursor-pointer",
                                 !isBanned &&
                                   !isSafe &&
-                                  !isMyBanTurn &&
+                                  !canBan &&
                                   "text-gray-600"
                               )}
                             >
@@ -2155,7 +2247,7 @@ function BanSection({
                             return (
                               <button
                                 key={cls}
-                                disabled={!isMyBanTurn || busy || isBanned || isSafe}
+                                disabled={!canBan || busy || isBanned || isSafe}
                                 onClick={() => onBan(cls)}
                                 className={cn(
                                   "rounded px-1.5 py-0.5 text-[10px] font-medium transition-all",
@@ -2163,11 +2255,11 @@ function BanSection({
                                   isSafe && "text-gray-600 cursor-not-allowed",
                                   !isBanned &&
                                     !isSafe &&
-                                    isMyBanTurn &&
+                                    canBan &&
                                     "text-gray-300 hover:bg-gray-700 hover:text-white cursor-pointer",
                                   !isBanned &&
                                     !isSafe &&
-                                    !isMyBanTurn &&
+                                    !canBan &&
                                     "text-gray-600"
                                 )}
                               >
@@ -2195,6 +2287,8 @@ function TeamPanel({
   players,
   realm,
   teamSize,
+  isRandomTeams,
+  captainDiscordUserId,
   isActive,
   turnLabel,
   isWinner,
@@ -2213,18 +2307,21 @@ function TeamPanel({
     discordUserId: string;
     displayName: string;
     pickOrder?: number;
+    roll?: number;
     avatarUrl?: string;
     selectedClass?: string;
   }[];
   realm?: string;
   teamSize: number;
+  isRandomTeams: boolean;
+  captainDiscordUserId?: string;
   isActive: boolean;
   turnLabel?: string;
   isWinner: boolean;
   showWinner: boolean;
 }) {
   const isT2 = team === 2;
-  const slots = teamSize - 1;
+  const slots = isRandomTeams ? teamSize : teamSize - 1;
 
   return (
     <div
@@ -2328,19 +2425,19 @@ function TeamPanel({
           </span>
         </div>
       )}
-      {!captain && (
+      {!captain && !isRandomTeams && (
         <div className="rounded border border-dashed border-gray-700 px-2.5 py-1.5 text-xs text-gray-600">
           Captain
         </div>
       )}
 
       <AnimatePresence>
-        {players.map((p) => (
+        {players.map((p, index) => (
           <motion.div
             key={p._id}
             initial={{ opacity: 0, x: isT2 ? 12 : -12 }}
             animate={{ opacity: 1, x: 0 }}
-            transition={{ duration: 0.25 }}
+            transition={{ duration: 0.25, delay: isRandomTeams ? index * 0.1 : 0 }}
             className={cn(
               "flex items-center justify-between rounded px-2.5 py-1.5 text-xs",
               isT2
@@ -2348,12 +2445,28 @@ function TeamPanel({
                 : "bg-gray-800/40 text-gray-300"
             )}
           >
-            <div className="flex items-center gap-2">
+            <div className="flex min-w-0 items-center gap-2">
               <Avatar src={p.avatarUrl} name={p.displayName} size={16} />
-              <span>{p.displayName}</span>
+              <span className="truncate">{p.displayName}</span>
             </div>
-            <div className="flex items-center gap-2">
-              <span className="text-[10px] text-gray-600">#{p.pickOrder}</span>
+            <div className="flex shrink-0 items-center gap-2 pl-2">
+              {isRandomTeams ? (
+                <>
+                  {p.discordUserId === captainDiscordUserId && (
+                    <span
+                      className="text-[9px] uppercase tracking-wider text-gray-500"
+                      title="Top roll on the team"
+                    >
+                      Captain
+                    </span>
+                  )}
+                  <span className="text-[11px] font-medium tabular-nums text-gray-400">
+                    {p.roll}
+                  </span>
+                </>
+              ) : (
+                <span className="text-[10px] text-gray-600">#{p.pickOrder}</span>
+              )}
             </div>
           </motion.div>
         ))}
@@ -2380,6 +2493,7 @@ function PlayerPool({
   isCreator,
   isMyPickTurn,
   currentPickCaptainName,
+  isRandomTeams,
   needsCaptain1,
   needsCaptain2,
   busy,
@@ -2391,12 +2505,14 @@ function PlayerPool({
     discordUserId: string;
     displayName: string;
     avatarUrl?: string;
+    roll?: number;
   }[];
   isSetup: boolean;
   isDrafting: boolean;
   isCreator: boolean;
   isMyPickTurn: boolean;
   currentPickCaptainName?: string;
+  isRandomTeams: boolean;
   needsCaptain1: boolean;
   needsCaptain2: boolean;
   busy: boolean;
@@ -2418,10 +2534,13 @@ function PlayerPool({
     hint = "Your pick";
   } else if (isDrafting && currentPickCaptainName) {
     hint = `${currentPickCaptainName}'s pick`;
+  } else if (isRandomTeams && players.length > 0) {
+    hint = "Sitting out (lowest rolls)";
   }
 
-  const sortedPlayers = [...players].sort((a, b) =>
-    a.displayName.localeCompare(b.displayName)
+  const sortedPlayers = [...players].sort(
+    (a, b) =>
+      (b.roll ?? 0) - (a.roll ?? 0) || a.displayName.localeCompare(b.displayName)
   );
   const emptyState = getPlayerPoolEmptyState({
     playersCount: players.length,
@@ -2505,6 +2624,9 @@ function PlayerPool({
             >
               <Avatar src={p.avatarUrl} name={p.displayName} size={18} />
               <span>{p.displayName}</span>
+              {p.roll !== undefined && (
+                <span className="ml-auto text-[11px] tabular-nums">{p.roll}</span>
+              )}
             </motion.button>
           ))}
         </AnimatePresence>
@@ -2538,8 +2660,7 @@ function FightClassSetup({
   linkedProfiles,
   classOptions,
   bannedClassNames,
-  canEditClasses,
-  editableTeam,
+  editableTeams,
   canRecordWinner,
   busy,
   isPvp,
@@ -2555,16 +2676,15 @@ function FightClassSetup({
   onFinalizeSet,
 }: {
   fightNumber: number;
-  team1: { label: string; players: DraftData["players"] };
-  team2: { label: string; players: DraftData["players"] };
+  team1: { label: string; captainId?: string; players: DraftData["players"] };
+  team2: { label: string; captainId?: string; players: DraftData["players"] };
   fights: DraftData["fights"];
   allPlayers: DraftData["players"];
   linkedProfiles: Record<string, LinkedProfileSummary>;
   classOptions: string[];
   isPvp: boolean;
   bannedClassNames: string[];
-  canEditClasses: boolean;
-  editableTeam: 1 | 2 | null;
+  editableTeams: readonly (1 | 2)[];
   canRecordWinner: boolean;
   busy: boolean;
   onSetPlayerClass: (playerId: Id<"draftPlayers">, className: string) => void;
@@ -2582,6 +2702,7 @@ function FightClassSetup({
   isCreatorView?: boolean;
   onFinalizeSet?: () => void;
 }) {
+  const canEditClasses = editableTeams.length > 0;
   const [viewFightIndex, setViewFightIndex] = useState(fights.length);
   const [pendingWinnerTeam, setPendingWinnerTeam] = useState<1 | 2 | null>(null);
   const [pendingWinnerEdit, setPendingWinnerEdit] = useState<{
@@ -2640,7 +2761,7 @@ function FightClassSetup({
   const viewedFight = viewingRecordedFight ? fights[viewFightIndex] : null;
   const viewedWinnerTeam = viewedFight?.winnerTeam;
   const waitingOnTeams = useMemo(() => {
-    if (isClassSnapshotReady || viewingRecordedFight) return [] as number[];
+    if (isClassSnapshotReady || viewingRecordedFight) return [] as (1 | 2)[];
     const team1NeedsClasses = team1.players.some(
       (player) =>
         typeof playerById.get(String(player._id))?.selectedClass !== "string" ||
@@ -2651,7 +2772,7 @@ function FightClassSetup({
         typeof playerById.get(String(player._id))?.selectedClass !== "string" ||
         playerById.get(String(player._id))?.selectedClass?.length === 0
     );
-    const pending: number[] = [];
+    const pending: (1 | 2)[] = [];
     if (team1NeedsClasses) pending.push(1);
     if (team2NeedsClasses) pending.push(2);
     return pending;
@@ -2800,7 +2921,7 @@ function FightClassSetup({
                       ? "border-slate-500/30 bg-slate-900/20 hover:border-slate-400/60"
                       : "border-indigo-500/30 bg-indigo-900/10 hover:border-indigo-400/60"
                 )}
-                disabled={canEditClasses && editableTeam !== null && editableTeam !== team}
+                disabled={canEditClasses && !editableTeams.includes(team)}
               >
                 <Avatar
                   src={player.avatarUrl}
@@ -2809,7 +2930,7 @@ function FightClassSetup({
                 />
                 <span className="truncate text-xs text-gray-300">
                   {player.displayName}
-                  {player.isCaptain ? (
+                  {player.isCaptain || player.discordUserId === data.captainId ? (
                     <span className="ml-1 text-[10px] text-gray-600 font-medium uppercase tracking-wider">
                       C
                     </span>
@@ -2888,8 +3009,7 @@ function FightClassSetup({
                 !busy &&
                 !!activePlayer &&
                 activePlayerTeam !== null &&
-                editableTeam !== null &&
-                activePlayerTeam === editableTeam;
+                editableTeams.includes(activePlayerTeam);
               return (
                 <div key={category} className="flex items-start gap-2">
                   <span className="w-16 shrink-0 pt-1.5 text-[10px] uppercase tracking-wider font-medium text-gray-500">
@@ -3005,6 +3125,9 @@ function FightClassSetup({
                 : waitingOnTeams[0] === 1
                   ? `Waiting for ${team1.label} to finish assigning classes to their team.`
                   : `Waiting for ${team2.label} to finish assigning classes to their team.`}
+              {editableTeams.length === 2
+                ? " You can also set them."
+                : null}
             </p>
           ) : null}
           <p className="text-center text-[10px] font-medium tracking-wide text-gray-500">

@@ -295,9 +295,9 @@ export default function DraftHistoryClient({
               const isExpanded = expandedShortIds.has(row.shortId);
               const winnerName =
                 row.winnerTeam === 1
-                  ? cap1?.displayName
+                  ? cap1?.displayName ?? "Team 1"
                   : row.winnerTeam === 2
-                    ? cap2?.displayName
+                    ? cap2?.displayName ?? "Team 2"
                     : null;
               const fights = row.fights ?? [];
               const { team1: team1Bans, team2: team2Bans, auto: autoBans } =

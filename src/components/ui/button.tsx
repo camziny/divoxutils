@@ -4,6 +4,8 @@ import { cn } from "@/lib/utils";
 const variantStyles: Record<string, string> = {
   default:
     "bg-indigo-500/20 text-indigo-300 hover:bg-indigo-500/30 active:bg-indigo-500/35",
+  primary:
+    "bg-indigo-600 text-white hover:bg-indigo-500 active:bg-indigo-700",
   destructive:
     "bg-red-600 text-white shadow-sm hover:bg-red-500 active:bg-red-700",
   outline:

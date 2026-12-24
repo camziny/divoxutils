@@ -173,12 +173,12 @@ export function ManagePlayersTrigger({ open, setOpen }: ManagePlayersState) {
   return (
     <Button
       variant="outline"
-      size="sm"
       onClick={() => setOpen((o) => !o)}
-      className={cn("gap-1.5", open && "border-gray-500 bg-gray-800")}
+      aria-expanded={open}
+      className={cn("gap-1.5 border-gray-600 px-3 text-gray-200", open && "bg-gray-700 text-white")}
     >
-      <UserPlus size={12} />
-      {open ? "Hide manage players" : "Manage players"}
+      <UserPlus size={14} />
+      Players
     </Button>
   );
 }

@@ -1,3 +1,4 @@
+import type { TeamFormation } from "@/app/draft/_lib/types";
 import type { FightEditorRow } from "./fightEditorUtils";
 
 export type ModerationPlayer = {
@@ -56,6 +57,7 @@ export type CancelableDraft = {
   createdByDisplayName?: string;
   createdByAvatarUrl?: string;
   teamSize: number;
+  teamFormation?: TeamFormation;
   playerCount: number;
   assignedCount: number;
   captainCount: number;
