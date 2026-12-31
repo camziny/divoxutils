@@ -147,7 +147,6 @@ model CharacterSnapshot {
   deathBlows  Int
 
   @@id([characterId, recordedOn])
-  @@index([recordedOn])
 }
 
 model BatchState {
@@ -213,9 +212,6 @@ model ClassChampionReign {
   webId              String
   heraldName         String
   firstSeenAt        DateTime @default(now())
-
-  @@index([heraldServerName, canonicalClassName, realm, firstSeenAt])
-  @@index([webId])
 }
 
 model UserIdentityLink {

@@ -1,6 +1,3 @@
-ALTER TABLE "UserCharacter" ADD COLUMN "createdAt" TIMESTAMP(3);
-ALTER TABLE "UserCharacter" ALTER COLUMN "createdAt" SET DEFAULT CURRENT_TIMESTAMP;
-
 CREATE TABLE "CharacterSnapshot" (
     "characterId" INTEGER NOT NULL,
     "recordedOn" DATE NOT NULL,
@@ -12,8 +9,6 @@ CREATE TABLE "CharacterSnapshot" (
 
     CONSTRAINT "CharacterSnapshot_pkey" PRIMARY KEY ("characterId", "recordedOn")
 );
-
-CREATE INDEX "CharacterSnapshot_recordedOn_idx" ON "CharacterSnapshot"("recordedOn");
 
 ALTER TABLE "CharacterSnapshot" ADD CONSTRAINT "CharacterSnapshot_characterId_fkey" FOREIGN KEY ("characterId") REFERENCES "Character"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
@@ -28,10 +23,6 @@ CREATE TABLE "ClassChampionReign" (
 
     CONSTRAINT "ClassChampionReign_pkey" PRIMARY KEY ("id")
 );
-
-CREATE INDEX "ClassChampionReign_heraldServerName_canonicalClassName_real_idx" ON "ClassChampionReign"("heraldServerName", "canonicalClassName", "realm", "firstSeenAt");
-
-CREATE INDEX "ClassChampionReign_webId_idx" ON "ClassChampionReign"("webId");
 
 CREATE FUNCTION record_character_snapshot() RETURNS trigger AS $$
 BEGIN
@@ -84,26 +75,18 @@ END;
 $$ LANGUAGE plpgsql;
 
 CREATE TRIGGER character_snapshot_trigger
-AFTER INSERT OR UPDATE ON "Character"
+AFTER INSERT OR UPDATE OF
+  "heraldRealmPoints",
+  "heraldTotalKills",
+  "heraldTotalSoloKills",
+  "heraldTotalDeaths",
+  "heraldTotalDeathBlows"
+ON "Character"
 FOR EACH ROW EXECUTE FUNCTION record_character_snapshot();
 
 CREATE FUNCTION record_class_champion_reign() RETURNS trigger AS $$
-DECLARE
-  current_holder TEXT;
 BEGIN
-  IF NEW."validationStatus" <> 'valid' OR NEW."webId" = '' THEN
-    RETURN NULL;
-  END IF;
-
-  SELECT "webId" INTO current_holder
-  FROM "ClassChampionReign"
-  WHERE "heraldServerName" = NEW."heraldServerName"
-    AND "canonicalClassName" = NEW."canonicalClassName"
-    AND "realm" = NEW."realm"
-  ORDER BY "firstSeenAt" DESC, "id" DESC
-  LIMIT 1;
-
-  IF current_holder IS DISTINCT FROM NEW."webId" THEN
+  IF NEW."webId" <> '' AND NEW."webId" IS DISTINCT FROM OLD."webId" THEN
     INSERT INTO "ClassChampionReign" (
       "heraldServerName", "canonicalClassName", "realm", "webId", "heraldName"
     ) VALUES (
@@ -118,44 +101,6 @@ $$ LANGUAGE plpgsql;
 CREATE TRIGGER class_champion_reign_trigger
 AFTER INSERT OR UPDATE ON "ClassChampion"
 FOR EACH ROW EXECUTE FUNCTION record_class_champion_reign();
-
-DO $$
-BEGIN
-  IF to_regclass('baseline_2027_character') IS NOT NULL THEN
-    INSERT INTO "CharacterSnapshot" (
-      "characterId", "recordedOn", "realmPoints", "kills", "soloKills", "deaths", "deathBlows"
-    )
-    SELECT
-      b."id",
-      (b."takenAt" AT TIME ZONE 'America/New_York')::date,
-      b."heraldRealmPoints",
-      b."heraldTotalKills",
-      b."heraldTotalSoloKills",
-      b."heraldTotalDeaths",
-      b."heraldTotalDeathBlows"
-    FROM baseline_2027_character b
-    JOIN "Character" c ON c."id" = b."id"
-    WHERE num_nulls(
-      b."heraldRealmPoints",
-      b."heraldTotalKills",
-      b."heraldTotalSoloKills",
-      b."heraldTotalDeaths",
-      b."heraldTotalDeathBlows"
-    ) = 0;
-  END IF;
-
-  IF to_regclass('baseline_2027_user_character') IS NOT NULL THEN
-    UPDATE "UserCharacter" uc
-    SET "createdAt" = CURRENT_TIMESTAMP
-    WHERE NOT EXISTS (
-      SELECT 1
-      FROM baseline_2027_user_character b
-      WHERE b."clerkUserId" = uc."clerkUserId"
-        AND b."characterId" = uc."characterId"
-    );
-  END IF;
-END;
-$$;
 
 INSERT INTO "CharacterSnapshot" (
   "characterId", "recordedOn", "realmPoints", "kills", "soloKills", "deaths", "deathBlows"
@@ -175,27 +120,14 @@ WHERE num_nulls(
     c."heraldTotalSoloKills",
     c."heraldTotalDeaths",
     c."heraldTotalDeathBlows"
-  ) = 0
-  AND NOT EXISTS (
-    SELECT 1
-    FROM "CharacterSnapshot" s
-    WHERE s."characterId" = c."id"
-      AND s."realmPoints" = c."heraldRealmPoints"
-      AND s."kills" = c."heraldTotalKills"
-      AND s."soloKills" = c."heraldTotalSoloKills"
-      AND s."deaths" = c."heraldTotalDeaths"
-      AND s."deathBlows" = c."heraldTotalDeathBlows"
-  )
-ON CONFLICT ("characterId", "recordedOn") DO UPDATE SET
-  "realmPoints" = EXCLUDED."realmPoints",
-  "kills" = EXCLUDED."kills",
-  "soloKills" = EXCLUDED."soloKills",
-  "deaths" = EXCLUDED."deaths",
-  "deathBlows" = EXCLUDED."deathBlows";
+  ) = 0;
 
 INSERT INTO "ClassChampionReign" (
   "heraldServerName", "canonicalClassName", "realm", "webId", "heraldName"
 )
 SELECT "heraldServerName", "canonicalClassName", "realm", "webId", "heraldName"
 FROM "ClassChampion"
-WHERE "validationStatus" = 'valid' AND "webId" <> '';
+WHERE "webId" <> '';
+
+ALTER TABLE "UserCharacter" ADD COLUMN "createdAt" TIMESTAMP(3);
+ALTER TABLE "UserCharacter" ALTER COLUMN "createdAt" SET DEFAULT CURRENT_TIMESTAMP;
