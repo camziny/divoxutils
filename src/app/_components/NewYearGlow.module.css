@@ -1,0 +1,94 @@
+.sky {
+  position: absolute;
+  top: -6rem;
+  left: 50%;
+  z-index: -1;
+  width: 100%;
+  max-width: 56rem;
+  height: calc(100% + 10rem);
+  transform: translateX(-50%);
+  pointer-events: none;
+  mask-image:
+    linear-gradient(to bottom, transparent, #000 14%, #000 78%, transparent),
+    linear-gradient(to right, transparent, #000 8%, #000 92%, transparent);
+  mask-composite: intersect;
+}
+
+.dot {
+  position: absolute;
+  top: 0.27em;
+  left: 50%;
+  width: 0.17em;
+  height: 0.17em;
+  margin: -0.085em 0 0 -0.085em;
+  border-radius: 9999px;
+  background: currentColor;
+  print-color-adjust: exact;
+}
+
+@media (forced-colors: active) {
+  .dot {
+    background: CanvasText;
+  }
+
+  a .dot {
+    background: LinkText;
+  }
+}
+
+.launched {
+  animation: relight 4.2s ease-out;
+}
+
+.gathered {
+  animation: gather 5s linear;
+}
+
+@keyframes gather {
+  0%,
+  17% {
+    width: 6rem;
+    opacity: 1;
+    background-color: #6366f1;
+    animation-timing-function: cubic-bezier(0.6, 0, 0.3, 1);
+  }
+  28% {
+    width: 0.25rem;
+    opacity: 1;
+    background-color: #eef2ff;
+    animation-timing-function: step-end;
+  }
+  28.1%,
+  78% {
+    width: 0.25rem;
+    opacity: 0;
+    background-color: #a5b4fc;
+    animation-timing-function: cubic-bezier(0.2, 0.7, 0.2, 1);
+  }
+  82% {
+    opacity: 1;
+  }
+  100% {
+    width: 6rem;
+    opacity: 1;
+  }
+}
+
+@keyframes relight {
+  0%,
+  78% {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .launched,
+  .gathered {
+    animation: none;
+  }
+}
