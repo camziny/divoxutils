@@ -7,6 +7,7 @@ import { createDeleteUserByClerkUserIdRouteHandlers } from "../src/server/delete
 import * as userService from "../src/server/services/userService";
 
 const PUBLIC_USER_FIELDS = ["clerkUserId", "id", "name", "supporterTier"];
+const PUBLIC_CHARACTER_LINK_FIELDS = ["character", "characterId", "clerkUserId"];
 
 test("public user and character routes expose no write methods", () => {
   for (const route of [userByClerkIdRoute, characterByIdRoute]) {
@@ -45,8 +46,8 @@ test("public user lookups select only public fields and skip hidden profiles", a
     assert.equal(query.include, undefined);
     const { characters, ...userFields } = query.select;
     assert.deepEqual(Object.keys(userFields).sort(), PUBLIC_USER_FIELDS);
-    if (characters) {
-      assert.equal("createdAt" in characters.select, false);
+    for (const field of Object.keys(characters?.select ?? {})) {
+      assert.ok(PUBLIC_CHARACTER_LINK_FIELDS.includes(field), `${field} must not be selected`);
     }
   }
 });

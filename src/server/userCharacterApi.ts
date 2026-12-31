@@ -38,8 +38,6 @@ export async function handleUserCharacterApi(
     };
   }
 
-  const compoundKey = { clerkUserId: input.clerkUserId, characterId };
-
   if (!input.authUserId) {
     return { status: 401, body: { message: "Unauthorized" }, bodyType: "json" };
   }
@@ -51,6 +49,8 @@ export async function handleUserCharacterApi(
       bodyType: "json",
     };
   }
+
+  const compoundKey = { clerkUserId: input.clerkUserId, characterId };
 
   if (input.method === "GET") {
     try {

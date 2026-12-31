@@ -8,7 +8,6 @@ type RouteDeps = {
 export function createCharacterByIdRouteHandlers(routeDeps: RouteDeps) {
   async function run(
     method: string,
-    request: NextRequest,
     context: { params: { id?: string } | Promise<{ id?: string }> }
   ) {
     const params = await context.params;
@@ -43,12 +42,12 @@ export function createCharacterByIdRouteHandlers(routeDeps: RouteDeps) {
 
   return {
     GET: async (
-      request: NextRequest,
+      _request: NextRequest,
       context: { params: { id?: string } | Promise<{ id?: string }> }
-    ) => run("GET", request, context),
+    ) => run("GET", context),
     POST: async (
-      request: NextRequest,
+      _request: NextRequest,
       context: { params: { id?: string } | Promise<{ id?: string }> }
-    ) => run("POST", request, context),
+    ) => run("POST", context),
   };
 }

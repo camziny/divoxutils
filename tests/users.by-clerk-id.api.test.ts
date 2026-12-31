@@ -30,12 +30,10 @@ function createMockResponse() {
 function createMockRequest(options?: {
   method?: string;
   query?: Record<string, unknown>;
-  body?: unknown;
 }) {
   return {
     method: options?.method ?? "GET",
     query: options?.query ?? {},
-    body: options?.body ?? {},
     headers: {},
   } as any;
 }

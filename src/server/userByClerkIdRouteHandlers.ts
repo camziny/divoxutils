@@ -6,7 +6,7 @@ type RouteDeps = {
 };
 
 export function createUserByClerkIdRouteHandlers(routeDeps: RouteDeps) {
-  async function run(method: string, request: NextRequest, clerkUserId?: string) {
+  async function run(method: string, clerkUserId?: string) {
     const result = await handleUserByClerkIdApi(
       {
         method,
@@ -36,18 +36,18 @@ export function createUserByClerkIdRouteHandlers(routeDeps: RouteDeps) {
 
   return {
     GET: async (
-      request: NextRequest,
+      _request: NextRequest,
       context: { params: { clerkUserId?: string } | Promise<{ clerkUserId?: string }> }
     ) => {
       const params = await context.params;
-      return run("GET", request, params.clerkUserId);
+      return run("GET", params.clerkUserId);
     },
     POST: async (
-      request: NextRequest,
+      _request: NextRequest,
       context: { params: { clerkUserId?: string } | Promise<{ clerkUserId?: string }> }
     ) => {
       const params = await context.params;
-      return run("POST", request, params.clerkUserId);
+      return run("POST", params.clerkUserId);
     },
   };
 }

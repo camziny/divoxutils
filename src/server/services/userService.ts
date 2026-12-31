@@ -84,19 +84,16 @@ const publicUserSelect = {
   supporterTier: true,
 } satisfies Prisma.UserSelect;
 
-export const getUsers = async () => {
+const findPublicUsers = async (where: Prisma.UserWhereInput = {}) => {
   return await prisma.user.findMany({
-    where: { hideProfile: false },
+    where: { ...where, hideProfile: false },
     select: publicUserSelect,
   });
 };
 
-export const getUserByName = async (name: string) => {
-  return await prisma.user.findMany({
-    where: { name, hideProfile: false },
-    select: publicUserSelect,
-  });
-};
+export const getUsers = async () => findPublicUsers();
+
+export const getUserByName = async (name: string) => findPublicUsers({ name });
 
 export const createUserFromClerk = async (data: any) => {
   try {
@@ -148,10 +145,7 @@ export const getUserByClerkUserId = async (clerkUserId: string) => {
     await clerkUserIdSchema.validate(clerkUserId);
 
     return await prisma.user.findUnique({
-      where: { clerkUserId: clerkUserId },
-      include: {
-        characters: true,
-      },
+      where: { clerkUserId },
     });
   } catch (error) {
     if (error instanceof yup.ValidationError) {
@@ -203,18 +197,8 @@ export const updateUserFromClerk = async (clerkUserId: string, data: any) => {
   }
 };
 
-export const getUsersByPartialName = async (name: string) => {
-  return await prisma.user.findMany({
-    where: {
-      hideProfile: false,
-      name: {
-        contains: name,
-        mode: "insensitive",
-      },
-    },
-    select: publicUserSelect,
-  });
-};
+export const getUsersByPartialName = async (name: string) =>
+  findPublicUsers({ name: { contains: name, mode: "insensitive" } });
 
 export const getUserByCharacterName = async (characterName: string) => {
   return await prisma.user.findMany({
