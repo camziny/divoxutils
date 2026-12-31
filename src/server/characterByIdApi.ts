@@ -1,19 +1,15 @@
 type CharacterByIdDeps = {
   getCharacterById: (id: number) => Promise<unknown | null>;
-  updateCharacter: (id: number, data: unknown) => Promise<unknown>;
-  deleteCharacter: (id: number) => Promise<unknown>;
 };
 
 type CharacterByIdInput = {
   method: string;
   idRaw: string | null;
-  body: unknown;
 };
 
 type CharacterByIdApiResult =
   | { status: number; headers?: Record<string, string>; body: unknown; bodyType: "json" }
-  | { status: number; headers?: Record<string, string>; body: string; bodyType: "text" }
-  | { status: number; headers?: Record<string, string>; bodyType: "empty" };
+  | { status: number; headers?: Record<string, string>; body: string; bodyType: "text" };
 
 function parseCharacterId(idRaw: string | null): number | null {
   if (!idRaw) {
@@ -58,41 +54,9 @@ export async function handleCharacterByIdApi(
     }
   }
 
-  if (input.method === "PUT") {
-    try {
-      const updatedCharacter = await deps.updateCharacter(id, input.body);
-      return { status: 200, body: updatedCharacter, bodyType: "json" };
-    } catch (error) {
-      if (error instanceof Error) {
-        return { status: 500, body: { message: error.message }, bodyType: "json" };
-      }
-      return {
-        status: 500,
-        body: { message: "An unknown error occurred" },
-        bodyType: "json",
-      };
-    }
-  }
-
-  if (input.method === "DELETE") {
-    try {
-      await deps.deleteCharacter(id);
-      return { status: 204, bodyType: "empty" };
-    } catch (error) {
-      if (error instanceof Error) {
-        return { status: 500, body: { message: error.message }, bodyType: "json" };
-      }
-      return {
-        status: 500,
-        body: { message: "An unknown error occurred" },
-        bodyType: "json",
-      };
-    }
-  }
-
   return {
     status: 405,
-    headers: { Allow: "GET, PUT, DELETE" },
+    headers: { Allow: "GET" },
     body: `Method ${input.method} Not Allowed`,
     bodyType: "text",
   };

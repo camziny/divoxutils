@@ -13,27 +13,14 @@ export function createCharacterByIdRouteHandlers(routeDeps: RouteDeps) {
   ) {
     const params = await context.params;
     const idRaw = typeof params.id === "string" ? params.id : null;
-    const body =
-      method === "PUT" ? await request.json().catch(() => undefined) : undefined;
 
     const result = await handleCharacterByIdApi(
       {
         method,
         idRaw,
-        body,
       },
       routeDeps.deps
     );
-
-    if (result.bodyType === "empty") {
-      const response = new NextResponse(null, { status: result.status });
-      if (result.headers) {
-        Object.entries(result.headers).forEach(([key, value]) => {
-          response.headers.set(key, value);
-        });
-      }
-      return response;
-    }
 
     if (result.bodyType === "text") {
       const response = new NextResponse(result.body, { status: result.status });
@@ -59,14 +46,6 @@ export function createCharacterByIdRouteHandlers(routeDeps: RouteDeps) {
       request: NextRequest,
       context: { params: { id?: string } | Promise<{ id?: string }> }
     ) => run("GET", request, context),
-    PUT: async (
-      request: NextRequest,
-      context: { params: { id?: string } | Promise<{ id?: string }> }
-    ) => run("PUT", request, context),
-    DELETE: async (
-      request: NextRequest,
-      context: { params: { id?: string } | Promise<{ id?: string }> }
-    ) => run("DELETE", request, context),
     POST: async (
       request: NextRequest,
       context: { params: { id?: string } | Promise<{ id?: string }> }

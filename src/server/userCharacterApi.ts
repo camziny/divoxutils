@@ -40,6 +40,18 @@ export async function handleUserCharacterApi(
 
   const compoundKey = { clerkUserId: input.clerkUserId, characterId };
 
+  if (!input.authUserId) {
+    return { status: 401, body: { message: "Unauthorized" }, bodyType: "json" };
+  }
+
+  if (input.authUserId !== input.clerkUserId) {
+    return {
+      status: 403,
+      body: { message: "Unauthorized operation: User does not own this character." },
+      bodyType: "json",
+    };
+  }
+
   if (input.method === "GET") {
     try {
       const userCharacter = await deps.getUserCharacterById(compoundKey);
@@ -57,18 +69,6 @@ export async function handleUserCharacterApi(
 
   if (input.method === "DELETE") {
     try {
-      if (!input.authUserId) {
-        return { status: 401, body: { message: "Unauthorized" }, bodyType: "json" };
-      }
-
-      if (input.authUserId !== input.clerkUserId) {
-        return {
-          status: 403,
-          body: { message: "Unauthorized operation: User does not own this character." },
-          bodyType: "json",
-        };
-      }
-
       const userCharacter = await deps.getUserCharacterById(compoundKey);
 
       if (!userCharacter) {

@@ -77,58 +77,24 @@ export const getUserById = async (id: number) => {
   }
 };
 
+const publicUserSelect = {
+  id: true,
+  clerkUserId: true,
+  name: true,
+  supporterTier: true,
+} satisfies Prisma.UserSelect;
+
 export const getUsers = async () => {
   return await prisma.user.findMany({
-    include: {
-      account: true,
-    },
+    where: { hideProfile: false },
+    select: publicUserSelect,
   });
-};
-
-export const updateUser = async (id: number, data: any) => {
-  try {
-    await idSchema.validate(id);
-    await userSchema.validate(data);
-
-    return await prisma.user.update({
-      where: { id },
-      data,
-    });
-  } catch (error) {
-    if (error instanceof yup.ValidationError) {
-      throw new Error(`Validation error: ${error.message}`);
-    }
-    if (
-      error instanceof Prisma.PrismaClientKnownRequestError &&
-      error.code === "P2002"
-    ) {
-      throw new Error("This email is already in use.");
-    }
-    throw new Error("An unexpected error occurred.");
-  }
-};
-
-export const deleteUser = async (id: number) => {
-  try {
-    await idSchema.validate(id);
-
-    return await prisma.user.delete({
-      where: { id },
-    });
-  } catch (error) {
-    if (error instanceof yup.ValidationError) {
-      throw new Error(`Validation error: ${error.message}`);
-    }
-    throw new Error("An unexpected error occurred.");
-  }
 };
 
 export const getUserByName = async (name: string) => {
   return await prisma.user.findMany({
-    where: { name },
-    include: {
-      account: true,
-    },
+    where: { name, hideProfile: false },
+    select: publicUserSelect,
   });
 };
 
@@ -195,6 +161,22 @@ export const getUserByClerkUserId = async (clerkUserId: string) => {
   }
 };
 
+export const getPublicUserByClerkUserId = async (clerkUserId: string) => {
+  try {
+    return await prisma.user.findFirst({
+      where: { clerkUserId, hideProfile: false },
+      select: {
+        ...publicUserSelect,
+        characters: {
+          select: { clerkUserId: true, characterId: true },
+        },
+      },
+    });
+  } catch {
+    throw new Error("An unexpected error occurred.");
+  }
+};
+
 export const updateUserFromClerk = async (clerkUserId: string, data: any) => {
   try {
     const updatedUser = await prisma.user.update({
@@ -224,20 +206,20 @@ export const updateUserFromClerk = async (clerkUserId: string, data: any) => {
 export const getUsersByPartialName = async (name: string) => {
   return await prisma.user.findMany({
     where: {
+      hideProfile: false,
       name: {
         contains: name,
         mode: "insensitive",
       },
     },
-    include: {
-      account: true,
-    },
+    select: publicUserSelect,
   });
 };
 
 export const getUserByCharacterName = async (characterName: string) => {
   return await prisma.user.findMany({
     where: {
+      hideProfile: false,
       characters: {
         some: {
           character: {
@@ -249,12 +231,10 @@ export const getUserByCharacterName = async (characterName: string) => {
         },
       },
     },
-    include: {
-      account: true,
+    select: {
+      ...publicUserSelect,
       characters: {
-        include: {
-          character: true,
-        },
+        select: { clerkUserId: true, characterId: true, character: true },
       },
     },
   });

@@ -3,17 +3,6 @@ import * as yup from "yup";
 import axios from "axios";
 import { NewCharacterData } from "@/utils/character";
 
-const characterSchema = yup.object().shape({
-  name: yup.string().required(),
-  serverName: yup.string().required(),
-  level: yup.number().positive().integer().required(),
-  realmPoints: yup.number().positive().integer().required(),
-  realmRank: yup.number().positive().integer().required(),
-  guildName: yup.string().nullable(),
-  webId: yup.string().required(),
-  realmId: yup.number().positive().integer().nullable(),
-});
-
 const idSchema = yup.number().positive().integer().required();
 
 export const fetchCharacterDetails = async (name: string, cluster: string) => {
@@ -172,15 +161,4 @@ export const getCharactersForUser = async (clerkUserId: string) => {
 export const getCharacterById = async (id: number) => {
   await idSchema.validate(id);
   return await prisma.character.findUnique({ where: { id } });
-};
-
-export const updateCharacter = async (id: number, data: any) => {
-  await idSchema.validate(id);
-  await characterSchema.validate(data);
-  return await prisma.character.update({ where: { id }, data });
-};
-
-export const deleteCharacter = async (id: number) => {
-  await idSchema.validate(id);
-  return await prisma.character.delete({ where: { id } });
 };
