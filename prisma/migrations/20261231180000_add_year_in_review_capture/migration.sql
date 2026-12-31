@@ -25,6 +25,14 @@ CREATE TABLE "ClassChampionReign" (
 );
 
 CREATE FUNCTION record_character_snapshot() RETURNS trigger AS $$
+DECLARE
+  is_first_snapshot BOOLEAN := num_nulls(
+    OLD."heraldRealmPoints",
+    OLD."heraldTotalKills",
+    OLD."heraldTotalSoloKills",
+    OLD."heraldTotalDeaths",
+    OLD."heraldTotalDeathBlows"
+  ) > 0;
 BEGIN
   IF num_nulls(
     NEW."heraldRealmPoints",
@@ -36,7 +44,7 @@ BEGIN
     RETURN NULL;
   END IF;
 
-  IF TG_OP = 'UPDATE' AND ROW(
+  IF ROW(
     NEW."heraldRealmPoints",
     NEW."heraldTotalKills",
     NEW."heraldTotalSoloKills",
@@ -56,7 +64,7 @@ BEGIN
     "characterId", "recordedOn", "realmPoints", "kills", "soloKills", "deaths", "deathBlows"
   ) VALUES (
     NEW."id",
-    (now() AT TIME ZONE 'America/New_York')::date,
+    (now() AT TIME ZONE 'America/New_York')::date - is_first_snapshot::int,
     NEW."heraldRealmPoints",
     NEW."heraldTotalKills",
     NEW."heraldTotalSoloKills",

@@ -18,10 +18,9 @@ BEGIN
     "heraldRealmPoints" = 5000000, "heraldTotalKills" = 100, "heraldTotalSoloKills" = 10,
     "heraldTotalDeaths" = 50, "heraldTotalDeathBlows" = 30
   WHERE "id" = cid;
-  ASSERT (SELECT "realmPoints" FROM "CharacterSnapshot" WHERE "characterId" = cid AND "recordedOn" = today) = 5000000,
-    'first herald stats must create the starting snapshot';
+  ASSERT (SELECT "realmPoints" FROM "CharacterSnapshot" WHERE "characterId" = cid AND "recordedOn" = today - 1) = 5000000,
+    'first herald stats must create a starting snapshot dated the day before';
 
-  UPDATE "CharacterSnapshot" SET "recordedOn" = today - 1 WHERE "characterId" = cid;
   UPDATE "Character" SET "heraldGuildName" = 'Verify', "heraldRealmPoints" = 5000000 WHERE "id" = cid;
   ASSERT (SELECT count(*) FROM "CharacterSnapshot" WHERE "characterId" = cid) = 1,
     'an update without stat changes must not add a snapshot';
@@ -30,6 +29,17 @@ BEGIN
   UPDATE "Character" SET "heraldRealmPoints" = 5002000 WHERE "id" = cid;
   ASSERT (SELECT array_agg("realmPoints" ORDER BY "recordedOn") FROM "CharacterSnapshot" WHERE "characterId" = cid) = ARRAY[5000000, 5002000],
     'repeated changes on one day must converge to the latest totals';
+
+  INSERT INTO "Character" (
+    "webId", "heraldRealmPoints", "heraldTotalKills", "heraldTotalSoloKills", "heraldTotalDeaths", "heraldTotalDeathBlows"
+  ) VALUES ('yir_verify_added', 700, 1, 1, 1, 1);
+  UPDATE "Character" SET "heraldRealmPoints" = 900 WHERE "webId" = 'yir_verify_added';
+  ASSERT (
+    SELECT array_agg(s."realmPoints" ORDER BY s."recordedOn")
+    FROM "CharacterSnapshot" s JOIN "Character" c ON c."id" = s."characterId"
+    WHERE c."webId" = 'yir_verify_added'
+  ) = ARRAY[700, 900],
+    'gains on the day a character is added must count';
 
   INSERT INTO "UserCharacter" ("clerkUserId", "characterId") VALUES ('yir_verify', cid);
   ASSERT (SELECT "createdAt" FROM "UserCharacter" WHERE "characterId" = cid) IS NOT NULL,
