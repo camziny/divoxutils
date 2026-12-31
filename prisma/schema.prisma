@@ -119,6 +119,7 @@ model Character {
   heraldHiberniaDeathBlows Int?
   heraldHiberniaSoloKills Int?
   heraldMasterLevel       String?
+  snapshots               CharacterSnapshot[]
 
   @@index([characterName])
   @@index([lastUpdated, id])
@@ -131,7 +132,21 @@ model UserCharacter {
   user          User           @relation(fields: [clerkUserId], references: [clerkUserId])
   characterId   Int
   character     Character      @relation(fields: [characterId], references: [id])
+  createdAt     DateTime?      @default(now())
   @@id([clerkUserId, characterId])
+}
+
+model CharacterSnapshot {
+  characterId Int
+  character   Character @relation(fields: [characterId], references: [id], onDelete: Cascade)
+  recordedOn  DateTime  @db.Date
+  realmPoints Int
+  kills       Int
+  soloKills   Int
+  deaths      Int
+  deathBlows  Int
+
+  @@id([characterId, recordedOn])
 }
 
 model BatchState {
@@ -187,6 +202,16 @@ model ClassChampion {
   @@unique([heraldServerName, canonicalClassName, realm])
   @@index([webId])
   @@index([validationStatus, validatedAt])
+}
+
+model ClassChampionReign {
+  id                 Int      @id @default(autoincrement())
+  heraldServerName   String
+  canonicalClassName String
+  realm              String
+  webId              String
+  heraldName         String
+  firstSeenAt        DateTime @default(now())
 }
 
 model UserIdentityLink {
