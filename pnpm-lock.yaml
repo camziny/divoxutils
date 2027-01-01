@@ -122,12 +122,6 @@ importers:
       ngrok:
         specifier: ^5.0.0-beta.2
         version: 5.0.0-beta.2
-      nodemailer:
-        specifier: ^6.9.5
-        version: 6.10.1
-      nodemailer-brevo-transport:
-        specifier: ^2.1.0
-        version: 2.2.1
       prisma:
         specifier: ^5.6.0
         version: 5.22.0
@@ -180,9 +174,6 @@ importers:
       '@types/node':
         specifier: ^22.10.2
         version: 22.20.1
-      '@types/nodemailer':
-        specifier: ^6.4.11
-        version: 6.4.23
       '@types/react':
         specifier: ^18.2.24
         version: 18.3.28
@@ -2995,9 +2986,6 @@ packages:
   '@types/node@22.20.1':
     resolution: {integrity: sha512-EANqOCF9QFyra+4pfxUcX9STKJpCLjMbObVzljIJomAWSnuSIEAvyzEU53GaajbXJEgdh0iEcPL+DGvpUd4k1Q==}
 
-  '@types/nodemailer@6.4.23':
-    resolution: {integrity: sha512-aFV3/NsYFLSx9mbb5gtirBSXJnAlrusoKNuPbxsASWc7vrKLmIrTQRpdcxNcSFL3VW2A2XpeLEavwb2qMi6nlQ==}
-
   '@types/parse-json@4.0.2':
     resolution: {integrity: sha512-dISoDXWWQwUquiKsyZ4Ng+HX2KsPL7LyHKHQwgGFEA3IaKac4Obd+h2a/a6waisAoepJlBcx9paWqjA8/HVjCw==}
 
@@ -5259,13 +5247,6 @@ packages:
 
   node-releases@2.0.27:
     resolution: {integrity: sha512-nmh3lCkYZ3grZvqcCH+fjmQ7X+H0OeZgP40OierEaAptX4XofMh5kwNbWh7lBduUzCcV/8kZ+NDLCwm2iorIlA==}
-
-  nodemailer-brevo-transport@2.2.1:
-    resolution: {integrity: sha512-ZTYzLr8G8xw5QkLjIoXQ2Rv5IMiHnu5+teVIRPVGjQ0tiWI5D7VGlgvxVclyNyuveRtlpvgBHkgCrTFWdcb4lg==}
-
-  nodemailer@6.10.1:
-    resolution: {integrity: sha512-Z+iLaBGVaSjbIzQ4pX6XV41HrooLsQ10ZWPUehGmuantvzWoDVBnmsdUcOIDM1t+yPor5pDhVlDESgOMEGxhHA==}
-    engines: {node: '>=6.0.0'}
 
   normalize-path@3.0.0:
     resolution: {integrity: sha512-6eZs5Ls3WtCisHWp9S2GUy8dqkpGi4BVSz3GaqiE6ezub0512ESztXUwUB6C6IKbQkY2Pnb/mD4WYojCRwcwLA==}
@@ -10329,10 +10310,6 @@ snapshots:
     dependencies:
       undici-types: 6.21.0
 
-  '@types/nodemailer@6.4.23':
-    dependencies:
-      '@types/node': 22.20.1
-
   '@types/parse-json@4.0.2': {}
 
   '@types/pg@8.6.6':
@@ -13038,10 +13015,6 @@ snapshots:
   node-int64@0.4.0: {}
 
   node-releases@2.0.27: {}
-
-  nodemailer-brevo-transport@2.2.1: {}
-
-  nodemailer@6.10.1: {}
 
   normalize-path@3.0.0: {}
 
