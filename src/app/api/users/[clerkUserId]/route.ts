@@ -4,18 +4,14 @@ import { createUserByClerkIdRouteHandlers } from "@/server/api/userByClerkIdRout
 
 const handlers = createUserByClerkIdRouteHandlers({
   deps: {
-    getUserByClerkUserId: userController.getUserByClerkUserId,
+    getUserByClerkUserId: userController.getPublicUserByClerkUserId,
     getClerkUsername: async (clerkUserId: string) => {
       const client = await clerkClient();
       const clerkUser = await client.users.getUser(clerkUserId);
       return clerkUser.username ?? null;
     },
-    updateUser: userController.updateUser,
-    deleteUser: userController.deleteUser,
   },
 });
 
 export const GET = handlers.GET;
-export const PUT = handlers.PUT;
-export const DELETE = handlers.DELETE;
 export const POST = handlers.POST;

@@ -159,3 +159,34 @@ test("userCharacter route validates bad characterId", async () => {
 
   assert.equal(response.status, 400);
 });
+
+test("userCharacter route GET is limited to the signed-in owner", async () => {
+  const link = { clerkUserId: "user_1", characterId: 9 };
+  const cases = [
+    { authUserId: null, status: 401 },
+    { authUserId: "user_2", status: 403 },
+    { authUserId: "user_1", status: 200 },
+  ];
+
+  for (const { authUserId, status } of cases) {
+    const handlers = createUserCharacterRouteHandlers({
+      getAuthUserId: async () => authUserId,
+      deps: {
+        getUserCharacterById: async () => link,
+        deleteUserCharacter: async () => ({}),
+      },
+    });
+
+    const response = await handlers.GET(new Request("http://localhost") as any, {
+      params: { clerkUserId: "user_1", characterId: "9" },
+    });
+    const body = await response.json();
+
+    assert.equal(response.status, status);
+    if (status === 200) {
+      assert.deepEqual(body, link);
+    } else {
+      assert.equal("characterId" in body, false);
+    }
+  }
+});

@@ -6,14 +6,11 @@ export const createUserByClerkIdHandler =
   async (req: NextApiRequest, res: NextApiResponse) => {
     const clerkUserId =
       typeof req.query.clerkUserId === "string" ? req.query.clerkUserId : null;
-    const idRaw = typeof req.query.id === "string" ? req.query.id : null;
 
     const result = await handleUserByClerkIdApi(
       {
         method: req.method ?? "",
         clerkUserId,
-        idRaw,
-        body: req.body,
       },
       deps
     );
@@ -22,10 +19,6 @@ export const createUserByClerkIdHandler =
       Object.entries(result.headers).forEach(([key, value]) => {
         res.setHeader(key, value);
       });
-    }
-
-    if (result.bodyType === "empty") {
-      return res.status(result.status).end();
     }
 
     if (result.bodyType === "text") {

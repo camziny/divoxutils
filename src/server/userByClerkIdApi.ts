@@ -1,32 +1,16 @@
 type UserByClerkIdDeps = {
   getUserByClerkUserId: (clerkUserId: string) => Promise<any>;
   getClerkUsername: (clerkUserId: string) => Promise<string | null>;
-  updateUser: (id: number, data: unknown) => Promise<any>;
-  deleteUser: (id: number) => Promise<unknown>;
 };
 
 type UserByClerkIdInput = {
   method: string;
   clerkUserId: string | null;
-  idRaw: string | null;
-  body: unknown;
 };
 
 type UserByClerkIdApiResult =
   | { status: number; headers?: Record<string, string>; bodyType: "json"; body: unknown }
-  | { status: number; headers?: Record<string, string>; bodyType: "text"; body: string }
-  | { status: number; headers?: Record<string, string>; bodyType: "empty" };
-
-function parseValidId(idRaw: string | null): number | null {
-  if (typeof idRaw !== "string") {
-    return null;
-  }
-  const id = Number(idRaw);
-  if (!Number.isInteger(id) || id <= 0) {
-    return null;
-  }
-  return id;
-}
+  | { status: number; headers?: Record<string, string>; bodyType: "text"; body: string };
 
 export async function handleUserByClerkIdApi(
   input: UserByClerkIdInput,
@@ -58,46 +42,10 @@ export async function handleUserByClerkIdApi(
           body: { message: "An unknown error occurred" },
         };
       }
-    case "PUT":
-      try {
-        const id = parseValidId(input.idRaw);
-        if (id === null) {
-          return { status: 400, bodyType: "json", body: { message: "Invalid id." } };
-        }
-        const user = await deps.updateUser(id, input.body);
-        return { status: 200, bodyType: "json", body: user };
-      } catch (error) {
-        if (error instanceof Error) {
-          return { status: 500, bodyType: "json", body: { message: error.message } };
-        }
-        return {
-          status: 500,
-          bodyType: "json",
-          body: { message: "An unknown error occurred" },
-        };
-      }
-    case "DELETE":
-      try {
-        const id = parseValidId(input.idRaw);
-        if (id === null) {
-          return { status: 400, bodyType: "json", body: { message: "Invalid id." } };
-        }
-        await deps.deleteUser(id);
-        return { status: 204, bodyType: "empty" };
-      } catch (error) {
-        if (error instanceof Error) {
-          return { status: 500, bodyType: "json", body: { message: error.message } };
-        }
-        return {
-          status: 500,
-          bodyType: "json",
-          body: { message: "An unknown error occurred" },
-        };
-      }
     default:
       return {
         status: 405,
-        headers: { Allow: "GET, PUT, DELETE" },
+        headers: { Allow: "GET" },
         bodyType: "text",
         body: `Method ${input.method} Not Allowed`,
       };

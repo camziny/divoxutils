@@ -7,8 +7,6 @@ test("users route GET returns combined user", async () => {
     deps: {
       getUserByClerkUserId: async () => ({ id: 4, clerkUserId: "u_1", name: "User" }),
       getClerkUsername: async () => "u1name",
-      updateUser: async () => ({}),
-      deleteUser: async () => {},
     },
   });
 
@@ -30,8 +28,6 @@ test("users route POST returns 405 with allow header", async () => {
     deps: {
       getUserByClerkUserId: async () => null,
       getClerkUsername: async () => null,
-      updateUser: async () => ({}),
-      deleteUser: async () => {},
     },
   });
 
@@ -40,26 +36,5 @@ test("users route POST returns 405 with allow header", async () => {
   });
 
   assert.equal(response.status, 405);
-  assert.equal(response.headers.get("Allow"), "GET, PUT, DELETE");
-});
-
-test("users route PUT returns 400 for missing id query", async () => {
-  const handlers = createUserByClerkIdRouteHandlers({
-    deps: {
-      getUserByClerkUserId: async () => null,
-      getClerkUsername: async () => null,
-      updateUser: async () => ({}),
-      deleteUser: async () => {},
-    },
-  });
-
-  const response = await handlers.PUT(new Request("http://localhost/api/users/u_1", {
-    method: "PUT",
-    body: JSON.stringify({ name: "x" }),
-  }) as any, {
-    params: { clerkUserId: "u_1" },
-  });
-
-  assert.equal(response.status, 400);
-  assert.deepEqual(await response.json(), { message: "Invalid id." });
+  assert.equal(response.headers.get("Allow"), "GET");
 });
