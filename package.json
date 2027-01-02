@@ -25,7 +25,7 @@
     "test:my-characters:toast:e2e": "node --import tsx tests/my-characters.toast.e2e.ts"
   },
   "dependencies": {
-    "@clerk/nextjs": "^6.39.1",
+    "@clerk/nextjs": "^6.39.12",
     "@convex-dev/resend": "^0.2.3",
     "@emotion/react": "^11.13.3",
     "@emotion/styled": "^11.13.0",
