@@ -30,13 +30,9 @@ const serverTopLevelRouteHandlerFiles = readdirSync("src/server", { withFileType
   .filter((entry) => entry.isFile() && /RouteHandlers\.ts$/.test(entry.name))
   .map((entry) => `src/server/${entry.name}`);
 const serviceBackedRoutes = new Set([
-  "src/app/api/users/route.ts",
-  "src/app/api/users/[clerkUserId]/route.ts",
-  "src/app/api/delete/user/[clerkUserId]/route.ts",
   "src/app/api/users/characters/[name]/route.ts",
   "src/app/api/users/stats/[name]/route.ts",
   "src/app/api/characters/route.ts",
-  "src/app/api/characters/[id]/route.ts",
   "src/app/api/characters/search/route.ts",
   "src/app/api/charactersByUser/[id]/route.ts",
   "src/app/api/userCharacters/route.ts",

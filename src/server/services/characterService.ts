@@ -1,8 +1,5 @@
 import prisma from "../../../prisma/prismaClient";
-import * as yup from "yup";
 import { NewCharacterData } from "@/utils/character";
-
-const idSchema = yup.number().positive().integer().required();
 
 export const fetchCharacterDetails = async (name: string, cluster: string) => {
   try {
@@ -151,9 +148,4 @@ export const getCharactersForUser = async (clerkUserId: string) => {
     include: { character: true },
   });
   return userCharacters.map((uc) => uc.character);
-};
-
-export const getCharacterById = async (id: number) => {
-  await idSchema.validate(id);
-  return await prisma.character.findUnique({ where: { id } });
 };
