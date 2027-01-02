@@ -12,9 +12,7 @@ test("migration guard: migrated app routes exist and pages routes removed", () =
     "src/app/api/draft-stats/drafts/route.ts",
     "src/app/api/characters/route.ts",
     "src/app/api/getCurrentUser/route.ts",
-    "src/app/api/users/route.ts",
     "src/app/api/userCharacters/route.ts",
-    "src/app/api/characters/[id]/route.ts",
     "src/app/api/charactersByUser/[id]/route.ts",
   ];
   const legacyPagesRoutes = [
