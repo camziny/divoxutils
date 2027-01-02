@@ -1,29 +1,24 @@
 import prisma from "../../../prisma/prismaClient";
 import * as yup from "yup";
-import axios from "axios";
 import { NewCharacterData } from "@/utils/character";
 
 const idSchema = yup.number().positive().integer().required();
 
 export const fetchCharacterDetails = async (name: string, cluster: string) => {
   try {
-    const response = await axios.get(
-      "https://api.camelotherald.com/character/search",
-      {
-        params: {
-          name: name,
-          cluster: cluster,
-        },
-      }
+    const params = new URLSearchParams({ name, cluster });
+    const response = await fetch(
+      `https://api.camelotherald.com/character/search?${params}`,
+      { cache: "no-store" }
     );
 
-    if (response.status === 200) {
-      return response.data;
-    } else {
+    if (!response.ok) {
       throw new Error(
         `Error fetching character details. Status code: ${response.status}`
       );
     }
+
+    return await response.json();
   } catch (error) {
     console.error("Error fetching character details:", error);
     throw error;
